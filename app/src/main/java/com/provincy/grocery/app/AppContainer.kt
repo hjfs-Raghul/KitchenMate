@@ -1,0 +1,49 @@
+package com.provincy.grocery.app
+
+import android.content.Context
+import com.provincy.grocery.core.database.AppDatabase
+import com.provincy.grocery.core.ocr.ReceiptOcr
+import com.provincy.grocery.core.security.LockController
+import com.provincy.grocery.core.security.PinManager
+import com.provincy.grocery.data.backup.BackupManager
+import com.provincy.grocery.data.repository.CookingRepository
+import com.provincy.grocery.data.repository.FamilyRepository
+import com.provincy.grocery.data.repository.InventoryRepository
+import com.provincy.grocery.data.repository.PurchaseDraft
+import com.provincy.grocery.data.repository.RecipeRepository
+import com.provincy.grocery.data.repository.SettingsRepository
+import com.provincy.grocery.data.repository.ShoppingRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+class AppScope {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    fun launchIo(block: suspend CoroutineScope.() -> Unit) = scope.launch(block = block)
+}
+
+/** Manual dependency injection: one place that wires the database, repositories and services. */
+class AppContainer(val context: Context) {
+    val appScope = AppScope()
+    val database: AppDatabase = AppDatabase.create(context)
+    val settings = SettingsRepository(context)
+    val inventory = InventoryRepository(database, settings)
+    val cooking = CookingRepository(database)
+    val shopping = ShoppingRepository(database, inventory)
+    val recipes = RecipeRepository(database)
+    val family = FamilyRepository(database)
+    val pins = PinManager(context)
+    val lock = LockController(pins)
+    val ocr by lazy { ReceiptOcr(context) }
+    val backup = BackupManager(context, database, settings, appVersion = "1.0.0")
+
+    /** Hand-over between the receipt scanner and the purchase review screen. */
+    val pendingPurchase = MutableStateFlow<PurchaseDraft?>(null)
+
+    suspend fun seed() {
+        family.seedCategoriesIfEmpty()
+        recipes.seedIfEmpty()
+    }
+}
