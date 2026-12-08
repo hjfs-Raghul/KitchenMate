@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Simple pot with a lid and a leaf: original artwork. -->
+    <path
+        android:fillColor="#FAF5E9"
+        android:pathData="M30,50 L78,50 L78,68 Q78,80 66,80 L42,80 Q30,80 30,68 Z" />
+    <path
+        android:fillColor="#FAF5E9"
+        android:pathData="M26,46 L82,46 L82,50 L26,50 Z" />
+    <path
+        android:fillColor="#C77B58"
+        android:pathData="M54,26 Q66,28 66,40 Q54,40 54,26 Z" />
+</vector>

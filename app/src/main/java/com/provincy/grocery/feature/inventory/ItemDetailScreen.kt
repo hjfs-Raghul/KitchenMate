@@ -1,0 +1,290 @@
+package com.provincy.grocery.feature.inventory
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.provincy.grocery.R
+import com.provincy.grocery.app.AppContainer
+import com.provincy.grocery.core.common.Dates
+import com.provincy.grocery.core.common.Money
+import com.provincy.grocery.core.common.Qty
+import com.provincy.grocery.core.common.QtyUnit
+import com.provincy.grocery.core.ui.AmountField
+import com.provincy.grocery.core.ui.ConfirmDialog
+import com.provincy.grocery.core.ui.DateField
+import com.provincy.grocery.core.ui.Hairline
+import com.provincy.grocery.core.ui.KmScaffold
+import com.provincy.grocery.core.ui.LocalStatusColors
+import com.provincy.grocery.core.ui.QuickQuantityRow
+import com.provincy.grocery.core.ui.SectionTitle
+import com.provincy.grocery.core.ui.StatusLabel
+import com.provincy.grocery.core.ui.Tag
+import com.provincy.grocery.core.ui.asState
+import com.provincy.grocery.core.ui.rememberVm
+import com.provincy.grocery.data.local.StockBatch
+import com.provincy.grocery.data.local.StockSource
+import com.provincy.grocery.data.local.TxType
+import com.provincy.grocery.domain.inventory.BatchInfo
+import com.provincy.grocery.domain.inventory.ExpiryState
+import com.provincy.grocery.domain.inventory.ItemStock
+import kotlinx.coroutines.launch
+
+class ItemDetailViewModel(private val c: AppContainer, private val itemId: Long) : ViewModel() {
+    val item = c.inventory.observeItem(itemId).asState(viewModelScope, null)
+    val history = c.inventory.transactionsFor(itemId).asState(viewModelScope, emptyList())
+
+    suspend fun addStock(qty: Long, purchase: Long, expiry: Long?, price: Long?) {
+        c.inventory.addStock(itemId, qty, purchase, expiry, price, StockSource.MANUAL, TxType.MANUAL_ADDITION)
+    }
+    suspend fun adjust(target: Long, reason: String?) = c.inventory.adjustTotalTo(itemId, target, reason)
+    suspend fun writeOff(batchId: Long, qty: Long, reason: String?) = c.inventory.writeOff(batchId, qty, reason)
+    suspend fun setThreshold(low: Long, medium: Long) = c.inventory.setThreshold(itemId, low, medium)
+    suspend fun archive(): Boolean = c.inventory.archiveItem(itemId)
+}
+
+private sealed interface Dlg {
+    data object Add : Dlg
+    data object Adjust : Dlg
+    data object Thresholds : Dlg
+    data object Archive : Dlg
+    data class WriteOff(val batch: StockBatch) : Dlg
+}
+
+@Composable
+fun ItemDetailScreen(container: AppContainer, itemId: Long, onBack: () -> Unit, onEdit: () -> Unit) {
+    val vm = rememberVm { ItemDetailViewModel(container, itemId) }
+    val stock by vm.item.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle()
+    var dlg by remember { mutableStateOf<Dlg?>(null) }
+    val snack = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val s = stock
+
+    KmScaffold(
+        title = s?.item?.name ?: "", onBack = onBack, snackbar = snack,
+        actions = { IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, stringResource(R.string.edit)) } }
+    ) { pad ->
+        if (s == null) return@KmScaffold
+        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            item { Summary(s) }
+            item {
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { dlg = Dlg.Add }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.add_stock)) }
+                    OutlinedButton(onClick = { dlg = Dlg.Adjust }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.adjust_stock)) }
+                }
+            }
+            item { SectionTitle(stringResource(R.string.batches)) }
+            if (s.batches.isEmpty()) item { Text(stringResource(R.string.no_batches), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(s.batches, key = { it.batch.id }) { b -> BatchRow(s, b, onWriteOff = { dlg = Dlg.WriteOff(b.batch) }); Hairline() }
+            item {
+                SectionTitle(stringResource(R.string.stock_levels))
+                Text(
+                    stringResource(R.string.threshold_summary, Qty.format(s.lowMilli, s.item.family), Qty.format(s.mediumMilli, s.item.family)),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = { dlg = Dlg.Thresholds }) { Text(stringResource(R.string.set_thresholds)) }
+            }
+            item { SectionTitle(stringResource(R.string.stock_history)) }
+            if (history.isEmpty()) item { Text(stringResource(R.string.no_history), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(history.take(50), key = { it.id }) { t ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.type.label, style = MaterialTheme.typography.bodyMedium)
+                        Text(Dates.formatTime(t.timestamp) + (t.reason?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text((if (t.deltaMilli > 0) "+" else "") + Qty.format(t.deltaMilli, t.family), style = MaterialTheme.typography.titleSmall)
+                }
+                Hairline()
+            }
+            item { TextButton(onClick = { dlg = Dlg.Archive }, modifier = Modifier.padding(top = 16.dp)) { Text(stringResource(R.string.remove_item)) } }
+        }
+    }
+
+    when (val d = dlg) {
+        Dlg.Add -> AddStockDialog(s!!, onDismiss = { dlg = null }) { q, p, e, pr ->
+            scope.launch { vm.addStock(q, p, e, pr); dlg = null }
+        }
+        Dlg.Adjust -> AdjustDialog(s!!, onDismiss = { dlg = null }) { target, reason ->
+            scope.launch { vm.adjust(target, reason); dlg = null }
+        }
+        Dlg.Thresholds -> ThresholdDialog(s!!, onDismiss = { dlg = null }) { lo, me ->
+            scope.launch {
+                runCatching { vm.setThreshold(lo, me) }.onFailure { snack.showSnackbar(it.message ?: "Invalid levels") }
+                dlg = null
+            }
+        }
+        Dlg.Archive -> ConfirmDialog(
+            title = stringResource(R.string.remove_item), text = stringResource(R.string.remove_item_body),
+            confirmLabel = stringResource(R.string.remove), onDismiss = { dlg = null },
+            onConfirm = { scope.launch { if (vm.archive()) onBack() else { dlg = null; snack.showSnackbar("This item still has stock. Set it to zero first.") } } }
+        )
+        is Dlg.WriteOff -> WriteOffDialog(s!!, d.batch, onDismiss = { dlg = null }) { q, r ->
+            scope.launch { runCatching { vm.writeOff(d.batch.id, q, r) }.onFailure { snack.showSnackbar(it.message ?: "Could not record wastage") }; dlg = null }
+        }
+        null -> Unit
+    }
+}
+
+@Composable
+private fun Summary(s: ItemStock) {
+    Column(Modifier.padding(top = 4.dp)) {
+        Text(Qty.format(s.totalMilli, s.item.family), style = MaterialTheme.typography.headlineMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            StatusLabel(s.status)
+            Text(s.category?.name.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        s.nearestExpiry?.let {
+            Text(stringResource(R.string.next_expiry, Dates.format(it)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
+@Composable
+private fun BatchRow(s: ItemStock, info: BatchInfo, onWriteOff: () -> Unit) {
+    val b = info.batch
+    val colors = LocalStatusColors.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(Qty.format(b.remainingMilli, s.item.family) + "  of  " + Qty.format(b.originalMilli, s.item.family), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.bought_on, Dates.format(b.purchaseDate)) + " · " + b.source.label + (b.priceCents?.let { " · " + Money.format(it) } ?: ""),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(Modifier.padding(top = 2.dp)) {
+                when (info.expiry) {
+                    ExpiryState.EXPIRED -> Tag(stringResource(R.string.expired_on, Dates.format(b.expiryDate)), colors.expired)
+                    ExpiryState.SOON -> Tag(stringResource(R.string.expires_on, Dates.format(b.expiryDate)), colors.soon)
+                    ExpiryState.OK -> Tag(stringResource(R.string.expires_on, Dates.format(b.expiryDate)), MaterialTheme.colorScheme.onSurfaceVariant)
+                    ExpiryState.NONE -> Unit
+                }
+                if (info.old) Tag(stringResource(R.string.tag_older_purchase), colors.old)
+            }
+        }
+        TextButton(onClick = onWriteOff) { Text(stringResource(R.string.waste)) }
+    }
+}
+
+@Composable
+private fun AddStockDialog(s: ItemStock, onDismiss: () -> Unit, onConfirm: (Long, Long, Long?, Long?) -> Unit) {
+    var amount by remember { mutableStateOf("") }
+    var unit by remember { mutableStateOf(QtyUnit.valueOf(s.item.displayUnit)) }
+    var bought by remember { mutableStateOf<Long?>(Dates.today()) }
+    var expiry by remember { mutableStateOf<Long?>(null) }
+    var price by remember { mutableStateOf("") }
+    val qty = Qty.parse(amount, unit)
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text(stringResource(R.string.add_stock)) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                AmountField(stringResource(R.string.quantity), amount, { amount = it }, s.item.family, unit) { unit = it }
+                QuickQuantityRow(s.item.family) { m -> unit = QtyUnit.baseUnit(s.item.family); amount = Qty.plain(Qty.toUnit(m, unit)) }
+                DateField(stringResource(R.string.purchase_date), bought, { bought = it ?: bought })
+                DateField(stringResource(R.string.expiry_optional), expiry, { expiry = it }, clearable = true)
+                OutlinedTextField(price, { price = it }, label = { Text(stringResource(R.string.price_optional)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = qty != null && qty > 0, onClick = { onConfirm(qty!!, bought ?: Dates.today(), expiry, Money.parse(price)) }) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
+}
+
+@Composable
+private fun AdjustDialog(s: ItemStock, onDismiss: () -> Unit, onConfirm: (Long, String?) -> Unit) {
+    var unit by remember { mutableStateOf(QtyUnit.valueOf(s.item.displayUnit)) }
+    var amount by remember { mutableStateOf(Qty.plain(Qty.toUnit(s.totalMilli, unit))) }
+    var reason by remember { mutableStateOf("") }
+    val qty = Qty.parse(amount, unit)
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text(stringResource(R.string.adjust_stock)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.adjust_hint, Qty.format(s.totalMilli, s.item.family)), style = MaterialTheme.typography.bodyMedium)
+                AmountField(stringResource(R.string.actual_quantity), amount, { amount = it }, s.item.family, unit) { unit = it }
+                OutlinedTextField(reason, { reason = it }, label = { Text(stringResource(R.string.reason_optional)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(enabled = qty != null, onClick = { onConfirm(qty!!, reason.ifBlank { null }) }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
+}
+
+@Composable
+private fun ThresholdDialog(s: ItemStock, onDismiss: () -> Unit, onConfirm: (Long, Long) -> Unit) {
+    var unit by remember { mutableStateOf(QtyUnit.valueOf(s.item.displayUnit)) }
+    var low by remember { mutableStateOf(Qty.plain(Qty.toUnit(s.lowMilli, unit))) }
+    var medium by remember { mutableStateOf(Qty.plain(Qty.toUnit(s.mediumMilli, unit))) }
+    val lo = Qty.parse(low, unit); val me = Qty.parse(medium, unit)
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text(stringResource(R.string.set_thresholds)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.threshold_hint), style = MaterialTheme.typography.bodyMedium)
+                AmountField(stringResource(R.string.low_at_or_below), low, { low = it }, s.item.family, unit) { u ->
+                    val l = Qty.parse(low, unit); val m = Qty.parse(medium, unit); unit = u
+                    l?.let { low = Qty.plain(Qty.toUnit(it, u)) }; m?.let { medium = Qty.plain(Qty.toUnit(it, u)) }
+                }
+                OutlinedTextField(medium, { medium = it }, label = { Text(stringResource(R.string.medium_at_or_below, unit.label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(enabled = lo != null && me != null, onClick = { onConfirm(lo!!, me!!) }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
+}
+
+@Composable
+private fun WriteOffDialog(s: ItemStock, b: StockBatch, onDismiss: () -> Unit, onConfirm: (Long, String?) -> Unit) {
+    var unit by remember { mutableStateOf(QtyUnit.valueOf(s.item.displayUnit)) }
+    var amount by remember { mutableStateOf(Qty.plain(Qty.toUnit(b.remainingMilli, unit))) }
+    var reason by remember { mutableStateOf("") }
+    val qty = Qty.parse(amount, unit)
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text(stringResource(R.string.record_wastage)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.wastage_hint, Qty.format(b.remainingMilli, s.item.family)), style = MaterialTheme.typography.bodyMedium)
+                AmountField(stringResource(R.string.quantity), amount, { amount = it }, s.item.family, unit) { unit = it }
+                OutlinedTextField(reason, { reason = it }, label = { Text(stringResource(R.string.reason_optional)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(enabled = qty != null && qty > 0, onClick = { onConfirm(qty!!, reason.ifBlank { null }) }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
+}

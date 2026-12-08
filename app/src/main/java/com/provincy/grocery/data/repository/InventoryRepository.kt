@@ -1,0 +1,156 @@
+package com.provincy.grocery.data.repository
+
+import androidx.room.withTransaction
+import com.provincy.grocery.core.common.Dates
+import com.provincy.grocery.core.common.QtyUnit
+import com.provincy.grocery.core.common.UnitFamily
+import com.provincy.grocery.core.database.AppDatabase
+import com.provincy.grocery.data.local.GroceryItem
+import com.provincy.grocery.data.local.ItemAlias
+import com.provincy.grocery.data.local.StockBatch
+import com.provincy.grocery.data.local.StockSource
+import com.provincy.grocery.data.local.StockThreshold
+import com.provincy.grocery.data.local.StockTransaction
+import com.provincy.grocery.data.local.TxType
+import com.provincy.grocery.domain.inventory.ItemStock
+import com.provincy.grocery.domain.inventory.StockEngine
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+class InventoryRepository(private val db: AppDatabase, private val settings: SettingsRepository) {
+    private val catalog = db.catalogDao()
+    private val stock = db.stockDao()
+
+    val categories = catalog.observeCategories()
+    val transactions = stock.observeTransactions(500)
+    fun transactionsFor(itemId: Long) = stock.observeTransactionsFor(itemId)
+    fun batchesFor(itemId: Long) = stock.observeBatches(itemId)
+    fun observeActiveBatches() = stock.observeActiveBatches()
+
+    /** Every active item with its derived totals, status and batch flags. */
+    fun observeStock(): Flow<List<ItemStock>> = combine(
+        catalog.observeItems(), catalog.observeCategories(), catalog.observeThresholds(),
+        stock.observeActiveBatches(), settings.settings
+    ) { items, cats, ths, batches, s ->
+        val today = Dates.today()
+        val catById = cats.associateBy { it.id }
+        val thById = ths.associateBy { it.itemId }
+        val byItem = batches.groupBy { it.itemId }
+        items.map {
+            StockEngine.summarize(it, catById[it.categoryId], thById[it.id], byItem[it.id].orEmpty(), today, s.daysBeforeExpiry, s.oldPurchaseMonths)
+        }
+    }
+
+    fun observeItem(id: Long): Flow<ItemStock?> = observeStock().map { list -> list.firstOrNull { it.item.id == id } }
+
+    suspend fun items(): List<GroceryItem> = catalog.items()
+    suspend fun item(id: Long) = catalog.item(id)
+    suspend fun aliasMap(): Map<String, Long> = catalog.aliases().associate { it.alias to it.itemId }
+    suspend fun learnAlias(text: String, itemId: Long) {
+        val key = text.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (key.isNotEmpty()) catalog.upsertAlias(ItemAlias(key, itemId))
+    }
+
+    suspend fun categoryIdByName(name: String): Long? =
+        categories.first().firstOrNull { it.name.equals(name, true) }?.id
+
+    suspend fun createItem(
+        name: String, categoryId: Long, family: UnitFamily, displayUnit: QtyUnit,
+        packageSizeMilli: Long? = null, lowMilli: Long? = null, mediumMilli: Long? = null
+    ): Long = db.withTransaction { createItemInTx(name, categoryId, family, displayUnit, packageSizeMilli, lowMilli, mediumMilli) }
+
+    internal suspend fun createItemInTx(
+        name: String, categoryId: Long, family: UnitFamily, displayUnit: QtyUnit,
+        packageSizeMilli: Long?, lowMilli: Long?, mediumMilli: Long?
+    ): Long {
+        val id = catalog.insertItem(
+            GroceryItem(name = name.trim(), categoryId = categoryId, family = family, displayUnit = displayUnit.name, packageSizeMilli = packageSizeMilli)
+        )
+        val (dl, dm) = StockEngine.defaultThreshold(family, packageSizeMilli)
+        catalog.upsertThreshold(StockThreshold(id, lowMilli ?: dl, mediumMilli ?: dm))
+        return id
+    }
+
+    suspend fun updateItem(item: GroceryItem) = catalog.updateItem(item)
+
+    suspend fun setThreshold(itemId: Long, lowMilli: Long, mediumMilli: Long) {
+        require(lowMilli >= 0 && mediumMilli >= lowMilli) { "Medium level must be at or above the low level" }
+        catalog.upsertThreshold(StockThreshold(itemId, lowMilli, mediumMilli))
+    }
+
+    /** Archives an item. Items that still hold stock cannot be archived, so quantities are never lost silently. */
+    suspend fun archiveItem(itemId: Long): Boolean = db.withTransaction {
+        val item = catalog.item(itemId) ?: return@withTransaction false
+        if (StockEngine.total(stock.activeBatches(itemId)) > 0) return@withTransaction false
+        catalog.updateItem(item.copy(archived = true)); true
+    }
+
+    /** Adds a new batch and its audit transaction. Always creates a batch; never overwrites existing stock. */
+    suspend fun addStock(
+        itemId: Long, qtyMilli: Long, purchaseDate: Long = Dates.today(), expiry: Long? = null,
+        priceCents: Long? = null, source: StockSource = StockSource.MANUAL,
+        type: TxType = TxType.MANUAL_ADDITION, reason: String? = null, shoppingRecordId: Long? = null
+    ): Long = db.withTransaction { addStockInTx(itemId, qtyMilli, purchaseDate, expiry, priceCents, source, type, reason, shoppingRecordId) }
+
+    internal suspend fun addStockInTx(
+        itemId: Long, qtyMilli: Long, purchaseDate: Long, expiry: Long?, priceCents: Long?,
+        source: StockSource, type: TxType, reason: String?, shoppingRecordId: Long?
+    ): Long {
+        require(qtyMilli > 0) { "Quantity must be greater than zero" }
+        val item = catalog.item(itemId) ?: error("Item not found")
+        val batchId = stock.insertBatch(
+            StockBatch(
+                itemId = itemId, purchaseDate = purchaseDate, originalMilli = qtyMilli, remainingMilli = qtyMilli,
+                expiryDate = expiry, priceCents = priceCents, source = source, shoppingRecordId = shoppingRecordId
+            )
+        )
+        stock.insertTx(
+            StockTransaction(
+                itemId = itemId, batchId = batchId, type = type, deltaMilli = qtyMilli, family = item.family,
+                shoppingRecordId = shoppingRecordId, reason = reason
+            )
+        )
+        return batchId
+    }
+
+    /**
+     * Sets the item's total to [targetMilli]. Increases create a correction batch; decreases take stock
+     * from batches in FEFO/FIFO order. Both are recorded as transactions so history stays auditable.
+     */
+    suspend fun adjustTotalTo(itemId: Long, targetMilli: Long, reason: String?) = db.withTransaction {
+        require(targetMilli >= 0) { "Quantity cannot be negative" }
+        val item = catalog.item(itemId) ?: error("Item not found")
+        val batches = stock.activeBatches(itemId)
+        val current = StockEngine.total(batches)
+        when {
+            targetMilli > current -> addStockInTx(
+                itemId, targetMilli - current, Dates.today(), null, null,
+                StockSource.CORRECTION, TxType.MANUAL_CORRECTION, reason ?: "Stock correction", null
+            )
+            targetMilli < current -> {
+                val plan = StockEngine.allocate(batches, current - targetMilli, Dates.today(), allowExpired = true)
+                for (p in plan.parts) {
+                    val b = stock.batch(p.batchId) ?: continue
+                    stock.updateBatch(b.copy(remainingMilli = b.remainingMilli - p.milli))
+                    stock.insertTx(
+                        StockTransaction(itemId = itemId, batchId = b.id, type = TxType.MANUAL_CORRECTION, deltaMilli = -p.milli, family = item.family, reason = reason ?: "Stock correction")
+                    )
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /** Records wastage (for example, spoiled stock) against one batch. Cannot exceed the batch's remaining quantity. */
+    suspend fun writeOff(batchId: Long, qtyMilli: Long, reason: String?) = db.withTransaction {
+        val b = stock.batch(batchId) ?: error("Batch not found")
+        require(qtyMilli > 0 && qtyMilli <= b.remainingMilli) { "Quantity exceeds what is left in this batch" }
+        val item = catalog.item(b.itemId) ?: error("Item not found")
+        stock.updateBatch(b.copy(remainingMilli = b.remainingMilli - qtyMilli))
+        stock.insertTx(
+            StockTransaction(itemId = b.itemId, batchId = b.id, type = TxType.WASTAGE, deltaMilli = -qtyMilli, family = item.family, reason = reason ?: "Wastage")
+        )
+    }
+}
