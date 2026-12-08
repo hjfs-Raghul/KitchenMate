@@ -23,9 +23,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Installs the Android SDK and accepts its licences on the runner.
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # ubuntu-latest already includes the Android SDK (ANDROID_HOME). Accepting the licences lets
+      # Gradle download any missing platform or build-tools package by itself.
+      - name: Accept Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       # Caches Gradle downloads between runs. The build itself uses the project's Gradle wrapper (8.9).
       - name: Set up Gradle
