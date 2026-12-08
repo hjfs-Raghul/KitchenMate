@@ -9,9 +9,9 @@ object SeedData {
     data class SeedIngredient(val name: String, val family: UnitFamily, val milli: Long, val optional: Boolean = false)
     data class SeedRecipe(val recipe: Recipe, val ingredients: List<SeedIngredient>)
 
-    private fun g(name: String, grams: Double, opt: Boolean = false) = SeedIngredient(name, UnitFamily.MASS, Qty.toMilli(grams, QtyUnit.G), opt)
-    private fun ml(name: String, v: Double, opt: Boolean = false) = SeedIngredient(name, UnitFamily.VOLUME, Qty.toMilli(v, QtyUnit.ML), opt)
-    private fun pc(name: String, v: Double, opt: Boolean = false) = SeedIngredient(name, UnitFamily.COUNT, Qty.toMilli(v, QtyUnit.PIECE), opt)
+    private fun g(name: String, grams: Number, opt: Boolean = false) = SeedIngredient(name, UnitFamily.MASS, Qty.toMilli(grams.toDouble(), QtyUnit.G), opt)
+    private fun ml(name: String, v: Number, opt: Boolean = false) = SeedIngredient(name, UnitFamily.VOLUME, Qty.toMilli(v.toDouble(), QtyUnit.ML), opt)
+    private fun pc(name: String, v: Number, opt: Boolean = false) = SeedIngredient(name, UnitFamily.COUNT, Qty.toMilli(v.toDouble(), QtyUnit.PIECE), opt)
 
     private fun r(
         name: String, desc: String, cuisine: String, tags: String, diet: String, servings: Int,
