@@ -19,7 +19,7 @@ enum class StockSource(val label: String) {
 enum class TxType(val label: String) {
     OPENING_STOCK("Opening stock"), PURCHASE("Purchase"), COOKING("Cooking"),
     MANUAL_ADDITION("Manual addition"), MANUAL_CORRECTION("Correction"), WASTAGE("Wastage"),
-    COOKING_CORRECTION("Cooking undone"), OTHER("Other")
+    COOKING_CORRECTION("Cooking undone"), STATUS_MARK("Status marked"), OTHER("Other")
 }
 
 @Serializable
@@ -72,6 +72,7 @@ data class GroceryItem(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+/** Legacy table from before levels were learned from refills. Kept so the schema and old backups stay valid; no longer read. */
 @Serializable
 @Entity(
     tableName = "stock_threshold",

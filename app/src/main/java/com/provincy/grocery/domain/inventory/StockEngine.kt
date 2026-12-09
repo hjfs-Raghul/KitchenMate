@@ -4,12 +4,17 @@ import com.provincy.grocery.core.common.UnitFamily
 import com.provincy.grocery.data.local.GroceryCategory
 import com.provincy.grocery.data.local.GroceryItem
 import com.provincy.grocery.data.local.StockBatch
-import com.provincy.grocery.data.local.StockThreshold
+import com.provincy.grocery.data.local.StockTransaction
+import com.provincy.grocery.data.local.TxType
 import java.time.LocalDate
 
+/** Kitchen-friendly stock status. An item with no known status simply has none (null). */
 enum class StockStatus(val label: String) {
-    HIGH("High"), MEDIUM("Medium"), LOW("Low"), OUT("Out of stock")
+    PLENTY("Plenty"), SUFFICIENT("Sufficient"), LIMITED("Limited"), OUT("Out of stock")
 }
+
+/** What the app has learned about "low" and "high" amounts for one item. Either may still be unknown. */
+data class StockLevels(val low: Long?, val high: Long?)
 
 enum class ExpiryState { NONE, OK, SOON, EXPIRED }
 
@@ -19,9 +24,9 @@ data class ItemStock(
     val item: GroceryItem,
     val category: GroceryCategory?,
     val totalMilli: Long,
-    val lowMilli: Long,
-    val mediumMilli: Long,
-    val status: StockStatus,
+    val lowMilli: Long?,
+    val highMilli: Long?,
+    val status: StockStatus?,
     val batches: List<BatchInfo>,
     val nearestExpiry: Long?,
     val hasExpired: Boolean,
@@ -49,11 +54,64 @@ object StockEngine {
 
     fun total(batches: List<StockBatch>): Long = batches.sumOf { it.remainingMilli.coerceAtLeast(0) }
 
-    fun status(totalMilli: Long, lowMilli: Long, mediumMilli: Long): StockStatus = when {
-        totalMilli <= 0 -> StockStatus.OUT
-        totalMilli <= lowMilli -> StockStatus.LOW
-        totalMilli <= mediumMilli -> StockStatus.MEDIUM
-        else -> StockStatus.HIGH
+    /**
+     * Status from the quantity and the learned levels. Null when nothing is known yet.
+     * "Out of stock" only applies to items that have held stock before.
+     */
+    fun status(totalMilli: Long, levels: StockLevels?, hasHistory: Boolean = true): StockStatus? {
+        if (totalMilli <= 0) return if (hasHistory) StockStatus.OUT else null
+        val low = levels?.low
+        val high = levels?.high
+        if (low == null && high == null) return null
+        if (low != null && totalMilli <= low) return StockStatus.LIMITED
+        if (high != null) {
+            val bound = (low ?: 0L) + (high - (low ?: 0L)) * 2 / 3
+            if (totalMilli >= bound) return StockStatus.PLENTY
+        }
+        return StockStatus.SUFFICIENT
+    }
+
+    private const val SAMPLES = 3
+
+    private fun avg(list: List<Long>): Long? = list.takeLast(SAMPLES).takeIf { it.isNotEmpty() }?.let { it.sum() / it.size }
+
+    /**
+     * Learns low and high levels from one item's transaction history (any order).
+     *  - A refill (purchase or manual addition on an item that already had history) gives a low sample
+     *    (the amount left just before refilling, if any) and a high sample (the total after refilling).
+     *  - A manual status mark gives a sample at the quantity on hand at that moment.
+     * Each level is the average of its last three samples.
+     */
+    fun learnLevels(transactions: List<StockTransaction>): StockLevels {
+        val lows = mutableListOf<Long>()
+        val highs = mutableListOf<Long>()
+        var balance = 0L
+        var seen = false
+        for (t in transactions.sortedWith(compareBy({ it.id }))) {
+            val before = balance
+            val after = balance + t.deltaMilli
+            when {
+                t.type == TxType.STATUS_MARK -> if (before > 0) when (t.reason) {
+                    "LIMITED" -> lows += before
+                    "PLENTY" -> highs += before
+                    "SUFFICIENT" -> {
+                        val lo = avg(lows); val hi = avg(highs)
+                        if (lo != null && lo >= before) lows += before / 2
+                        if (hi != null && hi <= before) highs += before * 2
+                        if (lo == null && hi == null) lows += before / 2
+                    }
+                }
+                (t.type == TxType.PURCHASE || t.type == TxType.MANUAL_ADDITION) && t.deltaMilli > 0 && seen -> {
+                    if (before > 0) lows += before
+                    highs += after
+                }
+            }
+            balance = after
+            seen = true
+        }
+        val lo = avg(lows)
+        val hi = avg(highs)
+        return if (lo != null && hi != null && lo >= hi) StockLevels(null, hi) else StockLevels(lo, hi)
     }
 
     fun expiryState(expiryDay: Long?, today: Long, soonDays: Int): ExpiryState = when {
@@ -107,14 +165,13 @@ object StockEngine {
     fun summarize(
         item: GroceryItem,
         category: GroceryCategory?,
-        threshold: StockThreshold?,
+        levels: StockLevels?,
         batches: List<StockBatch>,
         today: Long,
         soonDays: Int,
-        oldMonths: Int
+        oldMonths: Int,
+        hasHistory: Boolean = true
     ): ItemStock {
-        val low = threshold?.lowMilli ?: 0L
-        val medium = threshold?.mediumMilli ?: 0L
         val total = total(batches)
         val infos = batches.filter { it.remainingMilli > 0 }
             .sortedWith(compareBy({ it.expiryDate == null }, { it.expiryDate ?: Long.MAX_VALUE }, { it.purchaseDate }))
@@ -123,24 +180,14 @@ object StockEngine {
             item = item,
             category = category,
             totalMilli = total,
-            lowMilli = low,
-            mediumMilli = medium,
-            status = status(total, low, medium),
+            lowMilli = levels?.low,
+            highMilli = levels?.high,
+            status = status(total, levels, hasHistory),
             batches = infos,
             nearestExpiry = infos.mapNotNull { it.batch.expiryDate }.minOrNull(),
             hasExpired = infos.any { it.expiry == ExpiryState.EXPIRED },
             expiringSoon = infos.any { it.expiry == ExpiryState.SOON },
             hasOld = infos.any { it.old }
         )
-    }
-
-    /** Sensible starting thresholds for a new item; users refine them as they learn their usage. */
-    fun defaultThreshold(family: UnitFamily, packageSizeMilli: Long?): Pair<Long, Long> {
-        if (packageSizeMilli != null && packageSizeMilli > 0) return packageSizeMilli / 2 to packageSizeMilli
-        return when (family) {
-            UnitFamily.MASS -> 250_000L to 1_000_000L
-            UnitFamily.VOLUME -> 250_000L to 1_000_000L
-            UnitFamily.COUNT -> 1_000L to 3_000L
-        }
     }
 }

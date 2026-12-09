@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
@@ -106,16 +110,40 @@ fun StatusDot(color: Color, size: Dp = 9.dp) = Box(Modifier.size(size).backgroun
 @Composable
 fun statusColor(status: StockStatus): Color {
     val c = LocalStatusColors.current
-    return when (status) { StockStatus.HIGH -> c.high; StockStatus.MEDIUM -> c.medium; StockStatus.LOW -> c.low; StockStatus.OUT -> c.out }
+    return when (status) { StockStatus.PLENTY -> c.high; StockStatus.SUFFICIENT -> c.medium; StockStatus.LIMITED -> c.low; StockStatus.OUT -> c.out }
+}
+
+/** Small coloured pill for a stock status. Nothing is drawn when the status is unknown. */
+@Composable
+fun StatusBadge(status: StockStatus?, modifier: Modifier = Modifier) {
+    if (status == null) return
+    val color = statusColor(status)
+    Text(
+        status.label, style = MaterialTheme.typography.labelMedium, color = color,
+        modifier = modifier.background(color.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp)
+    )
+}
+
+/** Badge that opens a small menu so the user can say what the current quantity means. */
+@Composable
+fun StatusBadgeMenu(status: StockStatus?, enabled: Boolean, onPick: (StockStatus) -> Unit) {
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Box {
+        if (status != null) StatusBadge(status, Modifier.clickable(enabled = enabled && status != StockStatus.OUT) { open = true })
+        else if (enabled) Text(
+            stringResource(R.string.set_status), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable { open = true }.padding(horizontal = 6.dp, vertical = 3.dp)
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            listOf(StockStatus.LIMITED, StockStatus.SUFFICIENT, StockStatus.PLENTY).forEach { st ->
+                DropdownMenuItem(text = { Text(st.label) }, onClick = { open = false; onPick(st) })
+            }
+        }
+    }
 }
 
 @Composable
-fun StatusLabel(status: StockStatus) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        StatusDot(statusColor(status))
-        Text(status.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+fun StatusLabel(status: StockStatus?) = StatusBadge(status)
 
 @Composable
 fun expiryColor(state: ExpiryState): Color {
@@ -214,13 +242,22 @@ fun AmountField(
 @Composable
 fun DateField(label: String, epochDay: Long?, onChange: (Long?) -> Unit, clearable: Boolean = false, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(if (epochDay == null) stringResource(R.string.not_set) else Dates.format(epochDay), style = MaterialTheme.typography.bodyLarge)
+    if (epochDay == null) {
+        // Nothing chosen yet: one clear call to action instead of an empty value.
+        OutlinedButton(onClick = { open = true }, modifier = modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.CalendarMonth, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.add_date, label))
         }
-        TextButton(onClick = { open = true }) { Text(stringResource(R.string.change)) }
-        if (clearable && epochDay != null) TextButton(onClick = { onChange(null) }) { Text(stringResource(R.string.clear)) }
+    } else {
+        Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(Dates.format(epochDay), style = MaterialTheme.typography.bodyLarge)
+            }
+            TextButton(onClick = { open = true }) { Text(stringResource(R.string.edit)) }
+            if (clearable) TextButton(onClick = { onChange(null) }) { Text(stringResource(R.string.clear)) }
+        }
     }
     if (open) {
         val state = rememberDatePickerState(initialSelectedDateMillis = (epochDay ?: Dates.today()) * 86_400_000L)
@@ -255,3 +292,19 @@ fun FullScreenMessage(text: String) = Box(Modifier.fillMaxSize(), contentAlignme
 }
 
 fun String.initial(): String = trim().firstOrNull()?.uppercase() ?: "?"
+
+/** Read-only text field that opens a menu of choices. Stable APIs only. */
+@Composable
+fun DropdownField(label: String, value: String, options: List<String>, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = value, onValueChange = {}, readOnly = true, singleLine = true, label = { Text(label) },
+            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) }, modifier = Modifier.fillMaxWidth()
+        )
+        Box(Modifier.matchParentSize().clickable { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { o -> DropdownMenuItem(text = { Text(o) }, onClick = { open = false; onSelect(o) }) }
+        }
+    }
+}

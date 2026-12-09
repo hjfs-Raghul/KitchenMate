@@ -23,7 +23,10 @@ data class AppSettings(
     val daysAfterExpiry: Int = 1,
     val notifyHour: Int = 9,
     val lockEnabled: Boolean = false,
-    val biometricEnabled: Boolean = false
+    val biometricEnabled: Boolean = false,
+    val profileName: String = "",
+    val developerMode: Boolean = false,
+    val notificationPromptShown: Boolean = false
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "kitchenmate_settings")
@@ -39,6 +42,9 @@ class SettingsRepository(private val context: Context) {
         val hour = intPreferencesKey("notify_hour")
         val lock = booleanPreferencesKey("lock")
         val bio = booleanPreferencesKey("biometric")
+        val profileName = stringPreferencesKey("profile_name")
+        val devMode = booleanPreferencesKey("developer_mode")
+        val notifPrompt = booleanPreferencesKey("notification_prompt_shown")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -51,7 +57,10 @@ class SettingsRepository(private val context: Context) {
             daysAfterExpiry = p[K.after] ?: 1,
             notifyHour = p[K.hour] ?: 9,
             lockEnabled = p[K.lock] ?: false,
-            biometricEnabled = p[K.bio] ?: false
+            biometricEnabled = p[K.bio] ?: false,
+            profileName = p[K.profileName].orEmpty(),
+            developerMode = p[K.devMode] ?: false,
+            notificationPromptShown = p[K.notifPrompt] ?: false
         )
     }
 
@@ -64,6 +73,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun setDaysBefore(v: Int) = context.dataStore.edit { it[K.before] = v.coerceIn(0, 30) }
     suspend fun setDaysAfter(v: Int) = context.dataStore.edit { it[K.after] = v.coerceIn(0, 30) }
     suspend fun setNotifyHour(v: Int) = context.dataStore.edit { it[K.hour] = v.coerceIn(0, 23) }
+    suspend fun setProfileName(v: String) = context.dataStore.edit { it[K.profileName] = v.trim().take(60) }
+    suspend fun setDeveloperMode(v: Boolean) = context.dataStore.edit { it[K.devMode] = v }
+    suspend fun setNotificationPromptShown() = context.dataStore.edit { it[K.notifPrompt] = true }
     suspend fun setLock(enabled: Boolean, biometric: Boolean) = context.dataStore.edit {
         it[K.lock] = enabled
         it[K.bio] = enabled && biometric

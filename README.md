@@ -36,6 +36,11 @@ expiry vs. old purchases, shortage handling, recommendations, receipt parsing, b
   integer, so there is no floating-point drift. Units convert only within a family (weight, volume, count).
 - **Item vs. batch**: `GroceryItem` is the identity; each purchase or addition is a `StockBatch` with original and
   remaining quantity, optional expiry and price. Totals are always derived from batches.
+- **Stock status** (Plenty / Sufficient / Limited / Out of stock) is learned, not typed in. A refill adds a "low" sample
+  (what was left just before) and a "high" sample (the total after); each level is the average of the last three. Tapping a
+  badge in Pantry marks the current amount as Limited, Sufficient or Plenty and feeds the same learning. Items with no
+  history show no badge. The samples are derived from the audited transaction history, so no extra data is stored.
+- **Developer mode** (Settings) writes app activity and any crash to a private log you can save through the file picker.
 - **Consumption**: batches with an expiry date go first (earliest first, FEFO), then undated batches oldest first (FIFO).
   Expired batches are skipped unless the user explicitly confirms them. Stock never goes negative; a shortage is shown and
   the user chooses how to record it.

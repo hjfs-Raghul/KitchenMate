@@ -9,11 +9,11 @@ import com.provincy.grocery.data.local.GroceryItem
 import com.provincy.grocery.data.local.ItemAlias
 import com.provincy.grocery.data.local.StockBatch
 import com.provincy.grocery.data.local.StockSource
-import com.provincy.grocery.data.local.StockThreshold
 import com.provincy.grocery.data.local.StockTransaction
 import com.provincy.grocery.data.local.TxType
 import com.provincy.grocery.domain.inventory.ItemStock
 import com.provincy.grocery.domain.inventory.StockEngine
+import com.provincy.grocery.domain.inventory.StockStatus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -31,15 +31,19 @@ class InventoryRepository(private val db: AppDatabase, private val settings: Set
 
     /** Every active item with its derived totals, status and batch flags. */
     fun observeStock(): Flow<List<ItemStock>> = combine(
-        catalog.observeItems(), catalog.observeCategories(), catalog.observeThresholds(),
+        catalog.observeItems(), catalog.observeCategories(), stock.observeAllTransactions(),
         stock.observeActiveBatches(), settings.settings
-    ) { items, cats, ths, batches, s ->
+    ) { items, cats, txs, batches, s ->
         val today = Dates.today()
         val catById = cats.associateBy { it.id }
-        val thById = ths.associateBy { it.itemId }
+        val txByItem = txs.groupBy { it.itemId }
         val byItem = batches.groupBy { it.itemId }
         items.map {
-            StockEngine.summarize(it, catById[it.categoryId], thById[it.id], byItem[it.id].orEmpty(), today, s.daysBeforeExpiry, s.oldPurchaseMonths)
+            val history = txByItem[it.id].orEmpty()
+            StockEngine.summarize(
+                it, catById[it.categoryId], StockEngine.learnLevels(history), byItem[it.id].orEmpty(),
+                today, s.daysBeforeExpiry, s.oldPurchaseMonths, hasHistory = history.isNotEmpty()
+            )
         }
     }
 
@@ -57,27 +61,26 @@ class InventoryRepository(private val db: AppDatabase, private val settings: Set
         categories.first().firstOrNull { it.name.equals(name, true) }?.id
 
     suspend fun createItem(
-        name: String, categoryId: Long, family: UnitFamily, displayUnit: QtyUnit,
-        packageSizeMilli: Long? = null, lowMilli: Long? = null, mediumMilli: Long? = null
-    ): Long = db.withTransaction { createItemInTx(name, categoryId, family, displayUnit, packageSizeMilli, lowMilli, mediumMilli) }
+        name: String, categoryId: Long, family: UnitFamily, displayUnit: QtyUnit, packageSizeMilli: Long? = null
+    ): Long = db.withTransaction { createItemInTx(name, categoryId, family, displayUnit, packageSizeMilli) }
 
     internal suspend fun createItemInTx(
-        name: String, categoryId: Long, family: UnitFamily, displayUnit: QtyUnit,
-        packageSizeMilli: Long?, lowMilli: Long?, mediumMilli: Long?
-    ): Long {
-        val id = catalog.insertItem(
-            GroceryItem(name = name.trim(), categoryId = categoryId, family = family, displayUnit = displayUnit.name, packageSizeMilli = packageSizeMilli)
-        )
-        val (dl, dm) = StockEngine.defaultThreshold(family, packageSizeMilli)
-        catalog.upsertThreshold(StockThreshold(id, lowMilli ?: dl, mediumMilli ?: dm))
-        return id
-    }
+        name: String, categoryId: Long, family: UnitFamily, displayUnit: QtyUnit, packageSizeMilli: Long?
+    ): Long = catalog.insertItem(
+        GroceryItem(name = name.trim(), categoryId = categoryId, family = family, displayUnit = displayUnit.name, packageSizeMilli = packageSizeMilli)
+    )
 
     suspend fun updateItem(item: GroceryItem) = catalog.updateItem(item)
 
-    suspend fun setThreshold(itemId: Long, lowMilli: Long, mediumMilli: Long) {
-        require(lowMilli >= 0 && mediumMilli >= lowMilli) { "Medium level must be at or above the low level" }
-        catalog.upsertThreshold(StockThreshold(itemId, lowMilli, mediumMilli))
+    /**
+     * The user says what the current quantity means (Limited, Sufficient or Plenty). Stored as a zero-quantity
+     * audit transaction; [StockEngine.learnLevels] uses it as a sample, so levels keep adapting.
+     */
+    suspend fun markStatus(itemId: Long, status: StockStatus) = db.withTransaction {
+        require(status != StockStatus.OUT) { "Out of stock follows from the quantity" }
+        val item = catalog.item(itemId) ?: error("Item not found")
+        if (StockEngine.total(stock.activeBatches(itemId)) <= 0) return@withTransaction
+        stock.insertTx(StockTransaction(itemId = itemId, type = TxType.STATUS_MARK, deltaMilli = 0, family = item.family, reason = status.name))
     }
 
     /** Archives an item. Items that still hold stock cannot be archived, so quantities are never lost silently. */

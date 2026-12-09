@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.provincy.grocery.R
 import com.provincy.grocery.app.AppContainer
+import com.provincy.grocery.core.logging.DevLog
 import com.provincy.grocery.core.notifications.ExpiryScheduler
 import com.provincy.grocery.core.security.LockController
 import com.provincy.grocery.core.ui.Hairline
@@ -80,6 +81,13 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
             dialog = try { container.backup.export(uri); SettingsDialog.Message(context.getString(R.string.backup_saved), context.getString(R.string.backup_saved_body)) }
             catch (e: Exception) { SettingsDialog.Message(context.getString(R.string.backup_failed), e.message ?: "") }
             working = false
+        }
+    }
+    val logLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val src = DevLog.file()
+        if (uri != null && src != null) scope.launch {
+            val ok = runCatching { context.contentResolver.openOutputStream(uri)?.use { out -> src.inputStream().use { it.copyTo(out) } } }.isSuccess
+            snack.showSnackbar(context.getString(if (ok) R.string.log_saved else R.string.log_save_failed))
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -136,6 +144,27 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                 OutlinedButton(enabled = !working, onClick = { exportLauncher.launch("kitchenmate-backup-${LocalDate.now()}.json") }) { Text(stringResource(R.string.export_backup)) }
                 Row(Modifier.padding(start = 8.dp)) {
                     OutlinedButton(enabled = !working, onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) }) { Text(stringResource(R.string.restore_backup)) }
+                }
+            }
+            Hairline()
+
+            SectionTitle(stringResource(R.string.developer_options))
+            LabeledSwitchRow(stringResource(R.string.developer_mode), stringResource(R.string.developer_mode_desc), s.developerMode) { on ->
+                scope.launch {
+                    container.settings.setDeveloperMode(on)
+                    DevLog.enabled = on
+                    if (on) DevLog.d("Settings", "Developer mode enabled")
+                }
+            }
+            if (s.developerMode || DevLog.file() != null) {
+                Row(Modifier.padding(top = 4.dp)) {
+                    OutlinedButton(onClick = {
+                        if (DevLog.file() == null) scope.launch { snack.showSnackbar(context.getString(R.string.log_empty)) }
+                        else logLauncher.launch("kitchenmate-log-${LocalDate.now()}.txt")
+                    }) { Text(stringResource(R.string.save_log)) }
+                    Row(Modifier.padding(start = 8.dp)) {
+                        OutlinedButton(onClick = { DevLog.clear(); scope.launch { snack.showSnackbar(context.getString(R.string.log_cleared)) } }) { Text(stringResource(R.string.clear_log)) }
+                    }
                 }
             }
             Hairline()
