@@ -118,7 +118,7 @@ object RecommendationEngine {
             val times = cookCount[r.id] ?: 0
             if (times > 0) { score += minOf(times, 3) * 2.0; reasons += "You have cooked this before" }
             if (r.id in recentlyCooked) { score -= 12; reasons += "Cooked recently" }
-            val lowUsed = statuses.filter { st -> st.itemId?.let { stockById[it]?.status } in listOf(StockStatus.LOW) }
+            val lowUsed = statuses.filter { st -> st.itemId?.let { stockById[it]?.status } in listOf(StockStatus.LIMITED) }
             if (lowUsed.isNotEmpty()) { score -= 5; warnings += "Uses ingredients running low: " + lowUsed.joinToString { it.ingredient.name } }
 
             Suggestion(r, exclusion.isNotEmpty(), exclusion, warnings, reasons, missing, availability, if (exclusion.isNotEmpty()) -1000.0 else score)

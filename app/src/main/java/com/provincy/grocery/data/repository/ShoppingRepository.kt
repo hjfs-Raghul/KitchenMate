@@ -50,14 +50,15 @@ class ShoppingRepository(private val db: AppDatabase, private val inventory: Inv
     suspend fun update(item: ShoppingListItem) = dao.updateListItem(item)
     suspend fun remove(id: Long) = dao.deleteListItem(id)
 
-    /** Suggestions: items that are out, low or medium and not already on the list. */
+    /** Suggestions: items that are out of stock or limited and not already on the list. */
     fun suggestions(stock: List<ItemStock>, onList: List<ShoppingListItem>): List<SuggestedItem> {
         val listed = onList.mapNotNull { it.itemId }.toSet()
-        return stock.filter { it.item.id !in listed && it.status != StockStatus.HIGH }
-            .sortedByDescending { it.status.ordinal }
+        return stock.filter { it.item.id !in listed && (it.status == StockStatus.OUT || it.status == StockStatus.LIMITED) }
+            .sortedBy { if (it.status == StockStatus.OUT) 0 else 1 }
             .map { s ->
-                val target = maxOf(s.mediumMilli * 2, s.item.packageSizeMilli ?: 0L)
-                SuggestedItem(s, (target - s.totalMilli).coerceAtLeast(s.item.packageSizeMilli ?: s.mediumMilli))
+                val pack = s.item.packageSizeMilli ?: 0L
+                val target = maxOf(s.highMilli ?: 0L, pack, (s.lowMilli ?: 0L) * 2)
+                SuggestedItem(s, (target - s.totalMilli).coerceAtLeast(pack).coerceAtLeast(1L))
             }
     }
 
@@ -73,7 +74,7 @@ class ShoppingRepository(private val db: AppDatabase, private val inventory: Inv
         for (row in d.rows) {
             require(row.qtyMilli > 0) { "${row.name}: quantity must be greater than zero" }
             val itemId = row.itemId ?: inventory.createItemInTx(
-                row.name, row.categoryId ?: fallbackCategory, row.family, row.unit, null, null, null
+                row.name, row.categoryId ?: fallbackCategory, row.family, row.unit, null
             )
             val batchId = inventory.addStockInTx(
                 itemId, row.qtyMilli, d.purchaseDate, row.expiryDate, row.priceCents,
@@ -84,6 +85,8 @@ class ShoppingRepository(private val db: AppDatabase, private val inventory: Inv
                 ShoppingItem(recordId = recordId, itemId = itemId, name = row.name, family = row.family, qtyMilli = row.qtyMilli, priceCents = row.priceCents, expiryDate = row.expiryDate, batchId = batchId)
             )
             row.listItemId?.let { dao.deleteListItem(it) }
+            // Whatever way the purchase was entered (list, receipt, manual), a bought item leaves the shopping list.
+            dao.deleteListItemsForItem(itemId)
             if (row.rawText.isNotBlank() && row.itemId != null) inventory.learnAlias(row.rawText, row.itemId)
         }
         recordId

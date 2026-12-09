@@ -24,6 +24,9 @@ object Routes {
     const val COOK_DETAILS = "cookDetails/{sessionId}"
     fun cookDetails(sessionId: Long) = "cookDetails/$sessionId"
 
+    const val COOK_EDIT = "cookEdit/{sessionId}"
+    fun cookEdit(sessionId: Long) = "cookEdit/$sessionId"
+
     const val RECEIPT_SCAN = "receiptScan"
     const val PURCHASE_REVIEW = "purchaseReview"
 
@@ -35,6 +38,7 @@ object Routes {
     const val MEMBER_EDIT = "memberEdit/{id}"
     fun memberEdit(id: Long) = "memberEdit/$id"
     const val SETTINGS = "settings"
+    const val PROFILE = "profile"
 
     val tabs = listOf(HOME, PANTRY, COOK, SHOPPING)
 }

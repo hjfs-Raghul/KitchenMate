@@ -37,7 +37,6 @@ import com.provincy.grocery.core.ui.SectionTitle
 import com.provincy.grocery.data.local.StockSource
 import com.provincy.grocery.data.local.TxType
 import com.provincy.grocery.domain.inventory.CommonItems
-import com.provincy.grocery.domain.inventory.StockEngine
 import kotlinx.coroutines.launch
 
 /** Add a new pantry item (itemId = 0) or edit an existing one. */
@@ -57,8 +56,6 @@ fun ItemEditScreen(container: AppContainer, itemId: Long, onDone: () -> Unit, on
     var pkg by remember { mutableStateOf("") }
     var opening by remember { mutableStateOf("") }
     var openingExpiry by remember { mutableStateOf<Long?>(null) }
-    var low by remember { mutableStateOf("") }
-    var medium by remember { mutableStateOf("") }
 
     LaunchedEffect(existing) {
         val e = existing
@@ -66,7 +63,6 @@ fun ItemEditScreen(container: AppContainer, itemId: Long, onDone: () -> Unit, on
             name = e.item.name; categoryId = e.item.categoryId; family = e.item.family
             unit = QtyUnit.valueOf(e.item.displayUnit)
             pkg = e.item.packageSizeMilli?.let { Qty.plain(Qty.toUnit(it, unit)) } ?: ""
-            low = Qty.plain(Qty.toUnit(e.lowMilli, unit)); medium = Qty.plain(Qty.toUnit(e.mediumMilli, unit))
             loaded = true
         }
     }
@@ -96,16 +92,12 @@ fun ItemEditScreen(container: AppContainer, itemId: Long, onDone: () -> Unit, on
             ChipRow(cats, cats.firstOrNull { it.id == categoryId }, { it.name }) { categoryId = it.id }
             SectionTitle(stringResource(R.string.measured_in))
             ChipRow(UnitFamily.entries.toList(), family, { it.label }) { if (isNew) applyFamily(it) }
-            AmountField(stringResource(R.string.pack_size_optional), pkg, { pkg = it }, family, unit) { unit = it }
+            AmountField(stringResource(R.string.pack_size_optional), pkg, {
+                // The pack size is the natural starting quantity, so carry it over until the user types their own.
+                if (isNew && (opening.isBlank() || opening == pkg)) opening = it
+                pkg = it
+            }, family, unit) { unit = it }
             Text(stringResource(R.string.pack_size_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            SectionTitle(stringResource(R.string.stock_levels))
-            Text(stringResource(R.string.threshold_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val defaults = StockEngine.defaultThreshold(family, Qty.parse(pkg, unit)?.takeIf { it > 0 })
-            OutlinedTextField(low, { low = it }, label = { Text(stringResource(R.string.low_at_or_below) + " (" + unit.label + ")") },
-                placeholder = { Text(Qty.plain(Qty.toUnit(defaults.first, unit))) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(medium, { medium = it }, label = { Text(stringResource(R.string.medium_at_or_below, unit.label)) },
-                placeholder = { Text(Qty.plain(Qty.toUnit(defaults.second, unit))) }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
             if (isNew) {
                 SectionTitle(stringResource(R.string.current_stock_optional))
@@ -118,18 +110,13 @@ fun ItemEditScreen(container: AppContainer, itemId: Long, onDone: () -> Unit, on
                 onClick = {
                     scope.launch {
                         val pkgMilli = Qty.parse(pkg, unit)?.takeIf { it > 0 }
-                        val d = StockEngine.defaultThreshold(family, pkgMilli)
-                        val lo = Qty.parse(low, unit) ?: d.first
-                        val me = Qty.parse(medium, unit) ?: d.second
-                        if (me < lo) { snack.showSnackbar("Medium level must be at or above the low level"); return@launch }
                         if (isNew) {
-                            val id = container.inventory.createItem(name, categoryId!!, family, unit, pkgMilli, lo, me)
+                            val id = container.inventory.createItem(name, categoryId!!, family, unit, pkgMilli)
                             Qty.parse(opening, unit)?.takeIf { it > 0 }?.let {
                                 container.inventory.addStock(id, it, Dates.today(), openingExpiry, null, StockSource.OPENING, TxType.OPENING_STOCK, "Opening stock")
                             }
                         } else existing?.let { e ->
                             container.inventory.updateItem(e.item.copy(name = name.trim(), categoryId = categoryId!!, family = e.item.family, displayUnit = unit.name, packageSizeMilli = pkgMilli))
-                            container.inventory.setThreshold(e.item.id, lo, me)
                         }
                         onDone()
                     }

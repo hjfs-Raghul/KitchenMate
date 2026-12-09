@@ -34,6 +34,7 @@ import com.provincy.grocery.core.ui.KmScaffold
 import com.provincy.grocery.core.ui.LocalStatusColors
 import com.provincy.grocery.core.ui.SectionTitle
 import com.provincy.grocery.core.ui.StatusLabel
+import com.provincy.grocery.domain.inventory.StockStatus
 import kotlinx.coroutines.launch
 
 /** Shown after saving (and reused from cooking history): what was used, what is left, quick stock-level actions. */
@@ -42,6 +43,7 @@ fun CookDoneScreen(container: AppContainer, sessionId: Long, onBack: () -> Unit,
     val session by container.cooking.session(sessionId).collectAsStateWithLifecycle(null)
     val ingredients by container.cooking.ingredients(sessionId).collectAsStateWithLifecycle(emptyList())
     val stock by container.inventory.observeStock().collectAsStateWithLifecycle(emptyList())
+    val recipe by remember(session?.recipeId) { session?.recipeId?.let { container.recipes.recipe(it) } ?: kotlinx.coroutines.flow.flowOf(null) }.collectAsStateWithLifecycle(null)
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     var confirmUndo by remember { mutableStateOf(false) }
@@ -73,16 +75,23 @@ fun CookDoneScreen(container: AppContainer, sessionId: Long, onBack: () -> Unit,
                         if (justSaved) Row {
                             TextButton(onClick = {
                                 scope.launch {
-                                    val low = maxOf(live.lowMilli, live.totalMilli)
-                                    container.inventory.setThreshold(live.item.id, low, maxOf(live.mediumMilli, low))
-                                    snack.showSnackbar(live.item.name + " marked as low")
+                                    container.inventory.markStatus(live.item.id, StockStatus.LIMITED)
+                                    snack.showSnackbar(live.item.name + " marked as limited")
                                 }
-                            }) { Text(stringResource(R.string.mark_as_low)) }
-                            TextButton(onClick = { onOpenItem(live.item.id) }) { Text(stringResource(R.string.set_stock_levels)) }
+                            }) { Text(stringResource(R.string.mark_as_limited)) }
+                            TextButton(onClick = { onOpenItem(live.item.id) }) { Text(stringResource(R.string.view_item)) }
                         }
                     }
                 }
                 Hairline()
+            }
+            if (!justSaved) item {
+                SectionTitle(stringResource(R.string.recipe_steps))
+                val steps = recipe?.instructions.orEmpty()
+                Text(
+                    steps.ifBlank { stringResource(R.string.no_recipe_steps) }, style = MaterialTheme.typography.bodyMedium,
+                    color = if (steps.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                )
             }
             item {
                 if (!s.reversed) TextButton(onClick = { confirmUndo = true }, modifier = Modifier.padding(top = 12.dp)) { Text(stringResource(R.string.undo_cooking)) }

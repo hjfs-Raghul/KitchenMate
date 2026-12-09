@@ -49,7 +49,7 @@ import com.provincy.grocery.core.ui.KmScaffold
 import com.provincy.grocery.core.ui.LocalStatusColors
 import com.provincy.grocery.core.ui.QuickQuantityRow
 import com.provincy.grocery.core.ui.SectionTitle
-import com.provincy.grocery.core.ui.StatusLabel
+import com.provincy.grocery.core.ui.StatusBadgeMenu
 import com.provincy.grocery.core.ui.Tag
 import com.provincy.grocery.core.ui.asState
 import com.provincy.grocery.core.ui.rememberVm
@@ -59,6 +59,7 @@ import com.provincy.grocery.data.local.TxType
 import com.provincy.grocery.domain.inventory.BatchInfo
 import com.provincy.grocery.domain.inventory.ExpiryState
 import com.provincy.grocery.domain.inventory.ItemStock
+import com.provincy.grocery.domain.inventory.StockStatus
 import kotlinx.coroutines.launch
 
 class ItemDetailViewModel(private val c: AppContainer, private val itemId: Long) : ViewModel() {
@@ -70,14 +71,13 @@ class ItemDetailViewModel(private val c: AppContainer, private val itemId: Long)
     }
     suspend fun adjust(target: Long, reason: String?) = c.inventory.adjustTotalTo(itemId, target, reason)
     suspend fun writeOff(batchId: Long, qty: Long, reason: String?) = c.inventory.writeOff(batchId, qty, reason)
-    suspend fun setThreshold(low: Long, medium: Long) = c.inventory.setThreshold(itemId, low, medium)
+    suspend fun markStatus(status: StockStatus) = c.inventory.markStatus(itemId, status)
     suspend fun archive(): Boolean = c.inventory.archiveItem(itemId)
 }
 
 private sealed interface Dlg {
     data object Add : Dlg
     data object Adjust : Dlg
-    data object Thresholds : Dlg
     data object Archive : Dlg
     data class WriteOff(val batch: StockBatch) : Dlg
 }
@@ -98,7 +98,7 @@ fun ItemDetailScreen(container: AppContainer, itemId: Long, onBack: () -> Unit, 
     ) { pad ->
         if (s == null) return@KmScaffold
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            item { Summary(s) }
+            item { Summary(s) { st -> scope.launch { vm.markStatus(st) } } }
             item {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { dlg = Dlg.Add }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.add_stock)) }
@@ -107,18 +107,21 @@ fun ItemDetailScreen(container: AppContainer, itemId: Long, onBack: () -> Unit, 
             }
             item { SectionTitle(stringResource(R.string.batches)) }
             if (s.batches.isEmpty()) item { Text(stringResource(R.string.no_batches), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(s.batches, key = { it.batch.id }) { b -> BatchRow(s, b, onWriteOff = { dlg = Dlg.WriteOff(b.batch) }); Hairline() }
+            items(s.batches, key = { "b" + it.batch.id }) { b -> BatchRow(s, b, onWriteOff = { dlg = Dlg.WriteOff(b.batch) }); Hairline() }
             item {
                 SectionTitle(stringResource(R.string.stock_levels))
                 Text(
-                    stringResource(R.string.threshold_summary, Qty.format(s.lowMilli, s.item.family), Qty.format(s.mediumMilli, s.item.family)),
+                    if (s.lowMilli != null || s.highMilli != null) stringResource(
+                        R.string.stock_levels_learned,
+                        s.lowMilli?.let { Qty.format(it, s.item.family) } ?: "–", s.highMilli?.let { Qty.format(it, s.item.family) } ?: "–"
+                    ) else stringResource(R.string.stock_levels_unknown),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                TextButton(onClick = { dlg = Dlg.Thresholds }) { Text(stringResource(R.string.set_thresholds)) }
+                Text(stringResource(R.string.status_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
             item { SectionTitle(stringResource(R.string.stock_history)) }
             if (history.isEmpty()) item { Text(stringResource(R.string.no_history), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(history.take(50), key = { it.id }) { t ->
+            items(history.take(50), key = { "t" + it.id }) { t ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
                         Text(t.type.label, style = MaterialTheme.typography.bodyMedium)
@@ -139,12 +142,6 @@ fun ItemDetailScreen(container: AppContainer, itemId: Long, onBack: () -> Unit, 
         Dlg.Adjust -> AdjustDialog(s!!, onDismiss = { dlg = null }) { target, reason ->
             scope.launch { vm.adjust(target, reason); dlg = null }
         }
-        Dlg.Thresholds -> ThresholdDialog(s!!, onDismiss = { dlg = null }) { lo, me ->
-            scope.launch {
-                runCatching { vm.setThreshold(lo, me) }.onFailure { snack.showSnackbar(it.message ?: "Invalid levels") }
-                dlg = null
-            }
-        }
         Dlg.Archive -> ConfirmDialog(
             title = stringResource(R.string.remove_item), text = stringResource(R.string.remove_item_body),
             confirmLabel = stringResource(R.string.remove), onDismiss = { dlg = null },
@@ -158,11 +155,11 @@ fun ItemDetailScreen(container: AppContainer, itemId: Long, onBack: () -> Unit, 
 }
 
 @Composable
-private fun Summary(s: ItemStock) {
+private fun Summary(s: ItemStock, onMark: (StockStatus) -> Unit) {
     Column(Modifier.padding(top = 4.dp)) {
         Text(Qty.format(s.totalMilli, s.item.family), style = MaterialTheme.typography.headlineMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            StatusLabel(s.status)
+            StatusBadgeMenu(s.status, enabled = s.totalMilli > 0, onPick = onMark)
             Text(s.category?.name.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         s.nearestExpiry?.let {
@@ -240,30 +237,6 @@ private fun AdjustDialog(s: ItemStock, onDismiss: () -> Unit, onConfirm: (Long, 
             }
         },
         confirmButton = { TextButton(enabled = qty != null, onClick = { onConfirm(qty!!, reason.ifBlank { null }) }) { Text(stringResource(R.string.save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
-    )
-}
-
-@Composable
-private fun ThresholdDialog(s: ItemStock, onDismiss: () -> Unit, onConfirm: (Long, Long) -> Unit) {
-    var unit by remember { mutableStateOf(QtyUnit.valueOf(s.item.displayUnit)) }
-    var low by remember { mutableStateOf(Qty.plain(Qty.toUnit(s.lowMilli, unit))) }
-    var medium by remember { mutableStateOf(Qty.plain(Qty.toUnit(s.mediumMilli, unit))) }
-    val lo = Qty.parse(low, unit); val me = Qty.parse(medium, unit)
-    AlertDialog(
-        onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text(stringResource(R.string.set_thresholds)) },
-        text = {
-            Column {
-                Text(stringResource(R.string.threshold_hint), style = MaterialTheme.typography.bodyMedium)
-                AmountField(stringResource(R.string.low_at_or_below), low, { low = it }, s.item.family, unit) { u ->
-                    val l = Qty.parse(low, unit); val m = Qty.parse(medium, unit); unit = u
-                    l?.let { low = Qty.plain(Qty.toUnit(it, u)) }; m?.let { medium = Qty.plain(Qty.toUnit(it, u)) }
-                }
-                OutlinedTextField(medium, { medium = it }, label = { Text(stringResource(R.string.medium_at_or_below, unit.label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = { TextButton(enabled = lo != null && me != null, onClick = { onConfirm(lo!!, me!!) }) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }

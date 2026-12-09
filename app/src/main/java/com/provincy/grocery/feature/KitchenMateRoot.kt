@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -36,6 +37,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.launch
 import com.provincy.grocery.R
 import com.provincy.grocery.app.AppContainer
 import com.provincy.grocery.core.common.Dates
@@ -46,6 +48,7 @@ import com.provincy.grocery.data.local.StockSource
 import com.provincy.grocery.data.repository.PurchaseDraft
 import com.provincy.grocery.data.repository.ThemeMode
 import com.provincy.grocery.feature.cooking.CookDoneScreen
+import com.provincy.grocery.feature.cooking.CookEditScreen
 import com.provincy.grocery.feature.cooking.CookScreen
 import com.provincy.grocery.feature.cooking.CookSessionScreen
 import com.provincy.grocery.feature.dashboard.HomeScreen
@@ -61,6 +64,7 @@ import com.provincy.grocery.feature.onboarding.OnboardingScreen
 import com.provincy.grocery.feature.recipes.RecipeDetailScreen
 import com.provincy.grocery.feature.recipes.RecipeEditScreen
 import com.provincy.grocery.feature.settings.LockScreen
+import com.provincy.grocery.feature.settings.ProfileScreen
 import com.provincy.grocery.feature.settings.SettingsScreen
 import com.provincy.grocery.feature.shopping.PurchaseReviewScreen
 import com.provincy.grocery.feature.shopping.ReceiptScanScreen
@@ -79,9 +83,9 @@ fun KitchenMateRoot(container: AppContainer, activity: FragmentActivity) {
 
     KitchenMateTheme(s.theme) {
         SystemBars(s.theme)
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
             if (!s.onboardingDone) OnboardingScreen(container) {}
-            else AppNavigation(container)
+            else { AppNavigation(container); NotificationPermissionPrompt(container, s.remindersEnabled, s.notificationPromptShown, s.notifyHour) }
             if (s.onboardingDone && s.lockEnabled && locked) LockScreen(container, s, activity)
         }
     }
@@ -125,6 +129,7 @@ private fun AppNavigation(container: AppContainer) {
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
     val showBar = current in Routes.tabs
+    androidx.compose.runtime.LaunchedEffect(current) { com.provincy.grocery.core.logging.DevLog.d("Nav", "Screen: $current") }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -145,8 +150,11 @@ private fun AppNavigation(container: AppContainer) {
                 HomeScreen(
                     container, onOpenItem = { nav.navigate(Routes.item(it)) }, onOpenRecipe = { nav.navigate(Routes.recipe(it)) },
                     onTab = { nav.navigateTab(it) }, onRoute = { nav.navigate(it) },
-                    onAddItem = { nav.navigate(Routes.itemEdit(0)) }, onSettings = { nav.navigate(Routes.SETTINGS) }
+                    onAddItem = { nav.navigate(Routes.itemEdit(0)) }, onProfile = { nav.navigate(Routes.PROFILE) }
                 )
+            }
+            composable(Routes.PROFILE) {
+                ProfileScreen(container, onBack = { nav.popBackStack() }, onRoute = { nav.navigate(it) })
             }
             composable(Routes.PANTRY) {
                 PantryScreen(container, onOpenItem = { nav.navigate(Routes.item(it)) }, onAddItem = { nav.navigate(Routes.itemEdit(0)) })
@@ -185,6 +193,9 @@ private fun AppNavigation(container: AppContainer) {
             composable(Routes.COOK_DONE, arguments = listOf(LongArg("sessionId"))) { e ->
                 CookDoneScreen(container, e.arguments?.getLong("sessionId") ?: 0L, onBack = { nav.backTo(Routes.COOK) }, onOpenItem = { nav.navigate(Routes.item(it)) }, justSaved = true)
             }
+            composable(Routes.COOK_EDIT, arguments = listOf(LongArg("sessionId"))) { e ->
+                CookEditScreen(container, e.arguments?.getLong("sessionId") ?: 0L, onBack = { nav.popBackStack() })
+            }
             composable(Routes.COOK_DETAILS, arguments = listOf(LongArg("sessionId"))) { e ->
                 CookDoneScreen(container, e.arguments?.getLong("sessionId") ?: 0L, onBack = { nav.popBackStack() }, onOpenItem = { nav.navigate(Routes.item(it)) }, justSaved = false)
             }
@@ -203,7 +214,7 @@ private fun AppNavigation(container: AppContainer) {
                 PurchaseReviewScreen(container, onBack = { nav.popBackStack() }, onDone = { nav.backTo(Routes.SHOPPING) })
             }
 
-            composable(Routes.HISTORY_COOKING) { CookingHistoryScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.cookDetails(it)) }) }
+            composable(Routes.HISTORY_COOKING) { CookingHistoryScreen(container, onBack = { nav.popBackStack() }, onView = { nav.navigate(Routes.cookDetails(it)) }, onEdit = { nav.navigate(Routes.cookEdit(it)) }) }
             composable(Routes.HISTORY_SHOPPING) { ShoppingHistoryScreen(container, onBack = { nav.popBackStack() }) }
             composable(Routes.HISTORY_STOCK) { StockHistoryScreen(container, onBack = { nav.popBackStack() }) }
 
@@ -213,5 +224,24 @@ private fun AppNavigation(container: AppContainer) {
             }
             composable(Routes.SETTINGS) { SettingsScreen(container, onBack = { nav.popBackStack() }) }
         }
+    }
+}
+
+/** Asks for the notification permission once, right after setup, so expiry reminders can actually be shown. */
+@Composable
+private fun NotificationPermissionPrompt(container: AppContainer, remindersEnabled: Boolean, alreadyAsked: Boolean, hour: Int) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        scope.launch {
+            container.settings.setNotificationPromptShown()
+            if (granted) com.provincy.grocery.core.notifications.ExpiryScheduler.schedule(context, hour)
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(remindersEnabled, alreadyAsked) {
+        if (remindersEnabled && !alreadyAsked && android.os.Build.VERSION.SDK_INT >= 33 &&
+            !com.provincy.grocery.core.notifications.ExpiryScheduler.hasPermission(context)
+        ) launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else if (!alreadyAsked) container.settings.setNotificationPromptShown()
     }
 }

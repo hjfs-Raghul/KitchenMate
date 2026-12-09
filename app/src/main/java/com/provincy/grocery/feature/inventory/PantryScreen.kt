@@ -36,7 +36,7 @@ import com.provincy.grocery.core.ui.EmptyState
 import com.provincy.grocery.core.ui.Hairline
 import com.provincy.grocery.core.ui.KmScaffold
 import com.provincy.grocery.core.ui.LocalStatusColors
-import com.provincy.grocery.core.ui.StatusLabel
+import com.provincy.grocery.core.ui.StatusBadgeMenu
 import com.provincy.grocery.core.ui.Tag
 import com.provincy.grocery.core.ui.asState
 import com.provincy.grocery.core.ui.rememberVm
@@ -45,6 +45,7 @@ import com.provincy.grocery.domain.inventory.ItemStock
 import com.provincy.grocery.domain.inventory.StockStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
 class PantryViewModel(c: AppContainer) : ViewModel() {
     val query = MutableStateFlow("")
@@ -70,6 +71,7 @@ fun PantryScreen(container: AppContainer, onOpenItem: (Long) -> Unit, onAddItem:
     val query by vm.query.collectAsStateWithLifecycle()
     val cat by vm.category.collectAsStateWithLifecycle()
     val st by vm.status.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     KmScaffold(
         title = stringResource(R.string.tab_pantry),
@@ -97,14 +99,14 @@ fun PantryScreen(container: AppContainer, onOpenItem: (Long) -> Unit, onAddItem:
                 if (total.isEmpty()) EmptyState(stringResource(R.string.pantry_empty_title), stringResource(R.string.pantry_empty_body))
                 else EmptyState(stringResource(R.string.no_matches))
             } else LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-                items(items, key = { it.item.id }) { s -> PantryRow(s, onClick = { onOpenItem(s.item.id) }); Hairline() }
+                items(items, key = { it.item.id }) { s -> PantryRow(s, onClick = { onOpenItem(s.item.id) }, onMark = { st -> scope.launch { container.inventory.markStatus(s.item.id, st) } }); Hairline() }
             }
         }
     }
 }
 
 @Composable
-fun PantryRow(s: ItemStock, onClick: () -> Unit) {
+fun PantryRow(s: ItemStock, onClick: () -> Unit, onMark: (StockStatus) -> Unit = {}) {
     val colors = LocalStatusColors.current
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -120,7 +122,7 @@ fun PantryRow(s: ItemStock, onClick: () -> Unit) {
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(Qty.format(s.totalMilli, s.item.family), style = MaterialTheme.typography.titleSmall)
-            StatusLabel(s.status)
+            StatusBadgeMenu(s.status, enabled = s.totalMilli > 0, onPick = onMark)
         }
     }
 }

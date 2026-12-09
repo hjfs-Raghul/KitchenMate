@@ -1,6 +1,18 @@
 package com.provincy.grocery.feature.shopping
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -75,24 +87,18 @@ class ShoppingViewModel(private val c: AppContainer) : ViewModel() {
         c.shopping.add(ShoppingListItem(itemId = itemId, name = name.trim(), family = family, qtyMilli = qtyMilli))
     }
 
-    fun toggle(i: ShoppingListItem) = viewModelScope.launch { c.shopping.update(i.copy(checked = !i.checked)) }
     fun setQty(i: ShoppingListItem, qtyMilli: Long) = viewModelScope.launch { c.shopping.update(i.copy(qtyMilli = qtyMilli)) }
     fun remove(i: ShoppingListItem) = viewModelScope.launch { c.shopping.remove(i.id) }
 
-    /** Builds the purchase review draft from the ticked items. */
-    fun startPurchase(): Boolean {
-        val checked = list.value.filter { it.checked }
-        if (checked.isEmpty()) return false
+    /** Builds a purchase draft pre-filled with the list; rows that were not bought can be removed in the review. */
+    fun startPurchase() {
         val items = stock.value.associateBy { it.item.id }
-        val rows = checked.mapIndexed { n, li ->
+        val rows = list.value.mapIndexed { n, li ->
             val unit = li.itemId?.let { items[it]?.item?.displayUnit }?.let { QtyUnit.valueOf(it) } ?: defaultUnit(li.family)
             PurchaseRow(key = n + 1L, listItemId = li.id, itemId = li.itemId, name = li.name, family = li.family, unit = unit, qtyMilli = li.qtyMilli)
         }
         c.pendingPurchase.value = PurchaseDraft("", Dates.today(), StockSource.MANUAL, rows)
-        return true
     }
-
-    fun startManualPurchase() { c.pendingPurchase.value = PurchaseDraft("", Dates.today(), StockSource.MANUAL, emptyList()) }
 }
 
 fun defaultUnit(f: UnitFamily) = when (f) { UnitFamily.MASS -> QtyUnit.KG; UnitFamily.VOLUME -> QtyUnit.L; UnitFamily.COUNT -> QtyUnit.PIECE }
@@ -105,7 +111,6 @@ fun ShoppingScreen(container: AppContainer, onReview: () -> Unit, onScan: () -> 
     val stock by vm.stock.collectAsStateWithLifecycle()
     var addDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ShoppingListItem?>(null) }
-    val checkedCount = list.count { it.checked }
 
     KmScaffold(
         title = stringResource(R.string.tab_shopping),
@@ -113,29 +118,14 @@ fun ShoppingScreen(container: AppContainer, onReview: () -> Unit, onScan: () -> 
         floating = { FloatingActionButton(onClick = { addDialog = true }) { Icon(Icons.Filled.Add, stringResource(R.string.add_to_list)) } }
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "actions") {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onScan, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.scan_receipt)) }
-                    OutlinedButton(onClick = { vm.startManualPurchase(); onReview() }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.enter_purchase)) }
+                    OutlinedButton(onClick = { vm.startPurchase(); onReview() }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.enter_purchase)) }
                 }
-                SectionTitle(stringResource(R.string.to_buy))
-                if (list.isEmpty()) Text(stringResource(R.string.list_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(list, key = { it.id }) { li ->
-                Row(Modifier.fillMaxWidth().clickable { editing = li }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = li.checked, onCheckedChange = { vm.toggle(li) })
-                    Column(Modifier.weight(1f)) {
-                        Text(li.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(Qty.format(li.qtyMilli, li.family), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = { vm.remove(li) }) { Icon(Icons.Filled.Close, stringResource(R.string.remove)) }
-                }
-                Hairline()
-            }
-            if (checkedCount > 0) item {
-                Button(onClick = { if (vm.startPurchase()) onReview() }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                    Text(stringResource(R.string.confirm_purchase_n, checkedCount))
-                }
+            item(key = "receipt") {
+                ReceiptList(list, onClick = { editing = it })
             }
             if (suggestions.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.suggested)) }
@@ -163,7 +153,7 @@ fun ShoppingScreen(container: AppContainer, onReview: () -> Unit, onScan: () -> 
         vm.addManual(n, id, f, q); addDialog = false
     }
     editing?.let { li ->
-        EditQtyDialog(li, onDismiss = { editing = null }) { q -> vm.setQty(li, q); editing = null }
+        EditQtyDialog(li, onDismiss = { editing = null }, onRemove = { vm.remove(li); editing = null }) { q -> vm.setQty(li, q); editing = null }
     }
 }
 
@@ -205,7 +195,7 @@ private fun AddListItemDialog(pantry: List<GroceryItem>, onDismiss: () -> Unit, 
 }
 
 @Composable
-private fun EditQtyDialog(li: ShoppingListItem, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
+private fun EditQtyDialog(li: ShoppingListItem, onDismiss: () -> Unit, onRemove: () -> Unit, onSave: (Long) -> Unit) {
     var unit by remember { mutableStateOf(defaultUnit(li.family)) }
     var amount by remember { mutableStateOf(Qty.plain(Qty.toUnit(li.qtyMilli, unit))) }
     val qty = Qty.parse(amount, unit)
@@ -216,6 +206,50 @@ private fun EditQtyDialog(li: ShoppingListItem, onDismiss: () -> Unit, onSave: (
             Qty.parse(amount, unit)?.let { amount = Qty.plain(Qty.toUnit(it, u)) }; unit = u
         } },
         confirmButton = { TextButton(enabled = qty != null && qty > 0, onClick = { onSave(qty!!) }) { Text(stringResource(R.string.save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+        dismissButton = {
+            Row {
+                TextButton(onClick = onRemove) { Text(stringResource(R.string.remove_from_list)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            }
+        }
     )
+}
+
+/** The list drawn like a till receipt: monospace, dashed rules, quantities at the right edge. */
+@Composable
+private fun ReceiptList(list: List<ShoppingListItem>, onClick: (ShoppingListItem) -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val faint = MaterialTheme.colorScheme.onSurfaceVariant
+    val mono = FontFamily.Monospace
+    Column(
+        Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(4.dp)).padding(horizontal = 18.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(stringResource(R.string.receipt_title), fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 18.sp, letterSpacing = 3.sp, color = ink)
+        Text(Dates.format(Dates.today()), fontFamily = mono, fontSize = 12.sp, color = faint, modifier = Modifier.padding(top = 2.dp))
+        DashedRule()
+        if (list.isEmpty()) {
+            Text(stringResource(R.string.list_empty), fontFamily = mono, fontSize = 13.sp, color = faint, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 12.dp))
+        } else list.forEach { li ->
+            Row(Modifier.fillMaxWidth().clickable { onClick(li) }.padding(vertical = 7.dp), verticalAlignment = Alignment.Top) {
+                Text(li.name.uppercase(), fontFamily = mono, fontSize = 14.sp, color = ink, modifier = Modifier.weight(1f))
+                Text(Qty.format(li.qtyMilli, li.family), fontFamily = mono, fontSize = 14.sp, color = ink, modifier = Modifier.padding(start = 12.dp))
+            }
+        }
+        DashedRule()
+        Row(Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.receipt_items), fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ink, modifier = Modifier.weight(1f))
+            Text(list.size.toString(), fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ink)
+        }
+        Text(stringResource(R.string.receipt_footer), fontFamily = mono, fontSize = 11.sp, color = faint, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
+    }
+}
+
+@Composable
+private fun DashedRule() {
+    val color = MaterialTheme.colorScheme.outline
+    Canvas(Modifier.fillMaxWidth().height(1.dp).padding(vertical = 0.dp).padding(top = 0.dp)) {
+        drawLine(color, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+    }
+    Spacer(Modifier.height(10.dp))
 }

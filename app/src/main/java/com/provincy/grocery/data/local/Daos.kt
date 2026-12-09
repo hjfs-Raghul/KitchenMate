@@ -69,6 +69,9 @@ interface StockDao {
     @Query("SELECT * FROM stock_transaction ORDER BY timestamp DESC, id DESC LIMIT :limit")
     fun observeTransactions(limit: Int): Flow<List<StockTransaction>>
 
+    @Query("SELECT * FROM stock_transaction ORDER BY id")
+    fun observeAllTransactions(): Flow<List<StockTransaction>>
+
     @Query("SELECT * FROM stock_transaction WHERE itemId = :itemId ORDER BY timestamp DESC, id DESC")
     fun observeTransactionsFor(itemId: Long): Flow<List<StockTransaction>>
 
@@ -114,6 +117,10 @@ interface CookingDao {
     @Update suspend fun updateSession(s: CookingSession)
     @Insert suspend fun insertIngredient(i: CookingIngredient): Long
     @Insert suspend fun insertAllocation(a: CookingAllocation): Long
+    @Update suspend fun updateIngredient(i: CookingIngredient)
+    @Update suspend fun updateAllocation(a: CookingAllocation)
+    @Query("DELETE FROM cooking_allocation WHERE id = :id") suspend fun deleteAllocation(id: Long)
+    @Query("DELETE FROM cooking_session WHERE id = :id") suspend fun deleteSession(id: Long)
 
     @Query("SELECT * FROM cooking_session WHERE id = :id")
     suspend fun session(id: Long): CookingSession?
@@ -146,6 +153,7 @@ interface ShoppingDao {
     @Update suspend fun updateListItem(i: ShoppingListItem)
     @Query("DELETE FROM shopping_list_item WHERE id = :id") suspend fun deleteListItem(id: Long)
     @Query("DELETE FROM shopping_list_item WHERE checked = 1") suspend fun deleteChecked()
+    @Query("DELETE FROM shopping_list_item WHERE itemId = :itemId") suspend fun deleteListItemsForItem(itemId: Long)
 
     @Insert suspend fun insertRecord(r: ShoppingRecord): Long
     @Update suspend fun updateRecord(r: ShoppingRecord)

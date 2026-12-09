@@ -92,4 +92,59 @@ class CookingRepository(private val db: AppDatabase) {
         cooking.updateSession(s.copy(reversed = true, reversedAt = System.currentTimeMillis()))
         true
     }
+
+    /**
+     * Deletes a cooking record. Ingredients that were still taken from stock are always returned to the pantry
+     * first (through the same compensating transactions as Undo), so deleting never loses stock.
+     */
+    suspend fun delete(sessionId: Long) = db.withTransaction {
+        cooking.session(sessionId) ?: return@withTransaction
+        undo(sessionId)
+        cooking.deleteSession(sessionId)
+    }
+
+    /**
+     * Edits a saved session. [usedMilli] maps ingredient id to the corrected quantity actually used.
+     * Smaller amounts give stock back to the batches it came from (latest allocation first); larger amounts take
+     * more using FEFO/FIFO. Every change is a normal audited transaction, and Undo still restores exactly what is
+     * allocated. Not allowed for undone sessions. Throws [InsufficientStockException] if more is needed than is in stock.
+     */
+    suspend fun update(sessionId: Long, title: String, servings: Int, note: String, usedMilli: Map<Long, Long>) = db.withTransaction {
+        val s = cooking.session(sessionId) ?: error("Cooking record not found")
+        check(!s.reversed) { "An undone session cannot be edited" }
+        val today = Dates.today()
+        val newTitle = title.trim().ifBlank { s.title }
+        for (ing in cooking.ingredients(sessionId)) {
+            val target = usedMilli[ing.id] ?: continue
+            require(target >= 0) { "${ing.name}: quantity cannot be negative" }
+            val delta = target - ing.usedMilli
+            if (delta == 0L) continue
+            val itemId = ing.itemId
+            if (itemId != null) {
+                if (delta < 0) {
+                    var give = -delta
+                    for (a in cooking.allocations(ing.id).sortedByDescending { it.id }) {
+                        if (give <= 0) break
+                        val part = minOf(give, a.milli)
+                        val b = stock.batch(a.batchId) ?: continue
+                        stock.updateBatch(b.copy(remainingMilli = (b.remainingMilli + part).coerceAtMost(b.originalMilli)))
+                        stock.insertTx(StockTransaction(itemId = itemId, batchId = b.id, type = TxType.COOKING_CORRECTION, deltaMilli = part, family = ing.family, cookingSessionId = sessionId, reason = "Edited: $newTitle"))
+                        if (part == a.milli) cooking.deleteAllocation(a.id) else cooking.updateAllocation(a.copy(milli = a.milli - part))
+                        give -= part
+                    }
+                } else {
+                    val plan = StockEngine.allocate(stock.activeBatches(itemId), delta, today, allowExpired = false)
+                    if (plan.shortageMilli > 0) throw InsufficientStockException(ing.name, plan.shortageMilli)
+                    for (p in plan.parts) {
+                        val b = stock.batch(p.batchId) ?: error("Batch missing")
+                        stock.updateBatch(b.copy(remainingMilli = b.remainingMilli - p.milli))
+                        stock.insertTx(StockTransaction(itemId = itemId, batchId = b.id, type = TxType.COOKING, deltaMilli = -p.milli, family = ing.family, cookingSessionId = sessionId, reason = "Edited: $newTitle"))
+                        cooking.insertAllocation(CookingAllocation(ingredientId = ing.id, batchId = b.id, itemId = itemId, milli = p.milli))
+                    }
+                }
+            }
+            cooking.updateIngredient(ing.copy(usedMilli = target, requestedMilli = target + ing.shortageMilli))
+        }
+        cooking.updateSession(s.copy(title = newTitle, servings = servings.coerceAtLeast(1), note = note.trim()))
+    }
 }

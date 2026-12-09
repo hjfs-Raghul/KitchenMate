@@ -35,6 +35,7 @@ import com.provincy.grocery.core.common.csvList
 import com.provincy.grocery.core.common.toCsv
 import com.provincy.grocery.core.ui.ChipRow
 import com.provincy.grocery.core.ui.ConfirmDialog
+import com.provincy.grocery.core.ui.DropdownField
 import com.provincy.grocery.core.ui.EmptyState
 import com.provincy.grocery.core.ui.Hairline
 import com.provincy.grocery.core.ui.KmScaffold
@@ -47,6 +48,7 @@ import com.provincy.grocery.domain.recommendations.DietRules
 import kotlinx.coroutines.launch
 
 /** Common cuisines offered as quick choices; users can type others. */
+val GenderOptions = listOf("Female", "Male", "Other", "Prefer not to say")
 val CuisineOptions = listOf("Indian", "South Indian", "North Indian", "Chinese", "Italian", "Continental", "Middle Eastern", "Mexican", "Thai")
 
 @Composable
@@ -132,7 +134,7 @@ fun MemberEditScreen(container: AppContainer, memberId: Long, onBack: () -> Unit
             OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Text(stringResource(R.string.age_category), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             ChipRow(AgeCategory.entries.toList(), age, { it.label + " " + it.range }) { age = it }
-            OutlinedTextField(gender, { gender = it }, label = { Text(stringResource(R.string.gender_optional)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            DropdownField(stringResource(R.string.gender_optional), gender, GenderOptions) { gender = it }
             OutlinedTextField(food, { food = it }, label = { Text(stringResource(R.string.food_preference_optional)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(cuisine, { cuisine = it }, label = { Text(stringResource(R.string.cuisine_preference_optional)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Text(stringResource(R.string.dietary_restrictions), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
