@@ -117,6 +117,9 @@ fun ItemDetailScreen(container: AppContainer, itemId: Long, onBack: () -> Unit, 
                     ) else stringResource(R.string.stock_levels_unknown),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                s.item.packageSizeMilli?.let {
+                    Text(stringResource(R.string.pack_size_line, Qty.format(it, s.item.family)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                }
                 Text(stringResource(R.string.status_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
             item { SectionTitle(stringResource(R.string.stock_history)) }

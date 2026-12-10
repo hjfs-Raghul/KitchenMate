@@ -2,6 +2,9 @@ package com.provincy.grocery.app
 
 import android.content.Context
 import com.provincy.grocery.core.database.AppDatabase
+import com.provincy.grocery.core.logging.DevLog
+import com.provincy.grocery.core.notifications.ExpiryScheduler
+import com.provincy.grocery.core.notifications.MealReminderScheduler
 import com.provincy.grocery.core.ocr.ReceiptOcr
 import com.provincy.grocery.core.security.LockController
 import com.provincy.grocery.core.security.PinManager
@@ -17,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 class AppScope {
@@ -41,6 +45,26 @@ class AppContainer(val context: Context) {
 
     /** Hand-over between the receipt scanner and the purchase review screen. */
     val pendingPurchase = MutableStateFlow<PurchaseDraft?>(null)
+
+    /**
+     * Wipes everything (pantry, recipes, history, family, settings, PIN, log) and returns the app to first-run state.
+     * Settings are cleared last-but-one so the root screen switches to onboarding once the data is gone.
+     */
+    suspend fun resetAll() {
+        withContext(Dispatchers.IO) { database.clearAllTables() }
+        pins.clear()
+        lock.initialize(false)
+        ExpiryScheduler.cancel(context)
+        MealReminderScheduler.cancelAll(context)
+        DevLog.enabled = false
+        DevLog.clear()
+        seed()
+        settings.clearAll()
+        // Defaults are back on after the clear, so line the reminders up again.
+        val defaults = settings.current()
+        if (defaults.remindersEnabled) ExpiryScheduler.schedule(context, defaults.notifyHour)
+        MealReminderScheduler.apply(context, defaults)
+    }
 
     suspend fun seed() {
         family.seedCategoriesIfEmpty()

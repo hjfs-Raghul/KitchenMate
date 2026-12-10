@@ -12,6 +12,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
+enum class Meal(val label: String) { BREAKFAST("Breakfast"), LUNCH("Lunch"), DINNER("Dinner") }
+
+fun AppSettings.minuteFor(meal: Meal): Int = when (meal) {
+    Meal.BREAKFAST -> breakfastMinute; Meal.LUNCH -> lunchMinute; Meal.DINNER -> dinnerMinute
+}
+
 enum class ThemeMode(val label: String) { LIGHT("Light"), DARK("Dark"), HARVEST("Harvest") }
 
 data class AppSettings(
@@ -26,7 +32,12 @@ data class AppSettings(
     val biometricEnabled: Boolean = false,
     val profileName: String = "",
     val developerMode: Boolean = false,
-    val notificationPromptShown: Boolean = false
+    val notificationPromptShown: Boolean = false,
+    val mealRemindersEnabled: Boolean = true,
+    /** Minutes after midnight. */
+    val breakfastMinute: Int = 8 * 60 + 30,
+    val lunchMinute: Int = 13 * 60,
+    val dinnerMinute: Int = 20 * 60
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "kitchenmate_settings")
@@ -45,6 +56,10 @@ class SettingsRepository(private val context: Context) {
         val profileName = stringPreferencesKey("profile_name")
         val devMode = booleanPreferencesKey("developer_mode")
         val notifPrompt = booleanPreferencesKey("notification_prompt_shown")
+        val mealOn = booleanPreferencesKey("meal_reminders")
+        val breakfast = intPreferencesKey("meal_breakfast")
+        val lunch = intPreferencesKey("meal_lunch")
+        val dinner = intPreferencesKey("meal_dinner")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -60,7 +75,11 @@ class SettingsRepository(private val context: Context) {
             biometricEnabled = p[K.bio] ?: false,
             profileName = p[K.profileName].orEmpty(),
             developerMode = p[K.devMode] ?: false,
-            notificationPromptShown = p[K.notifPrompt] ?: false
+            notificationPromptShown = p[K.notifPrompt] ?: false,
+            mealRemindersEnabled = p[K.mealOn] ?: true,
+            breakfastMinute = p[K.breakfast] ?: (8 * 60 + 30),
+            lunchMinute = p[K.lunch] ?: (13 * 60),
+            dinnerMinute = p[K.dinner] ?: (20 * 60)
         )
     }
 
@@ -73,7 +92,13 @@ class SettingsRepository(private val context: Context) {
     suspend fun setDaysBefore(v: Int) = context.dataStore.edit { it[K.before] = v.coerceIn(0, 30) }
     suspend fun setDaysAfter(v: Int) = context.dataStore.edit { it[K.after] = v.coerceIn(0, 30) }
     suspend fun setNotifyHour(v: Int) = context.dataStore.edit { it[K.hour] = v.coerceIn(0, 23) }
+    suspend fun clearAll() = context.dataStore.edit { it.clear() }
     suspend fun setProfileName(v: String) = context.dataStore.edit { it[K.profileName] = v.trim().take(60) }
+    suspend fun setMealReminders(v: Boolean) = context.dataStore.edit { it[K.mealOn] = v }
+    suspend fun setMealMinute(meal: Meal, minute: Int) = context.dataStore.edit {
+        val m = minute.coerceIn(0, 24 * 60 - 1)
+        when (meal) { Meal.BREAKFAST -> it[K.breakfast] = m; Meal.LUNCH -> it[K.lunch] = m; Meal.DINNER -> it[K.dinner] = m }
+    }
     suspend fun setDeveloperMode(v: Boolean) = context.dataStore.edit { it[K.devMode] = v }
     suspend fun setNotificationPromptShown() = context.dataStore.edit { it[K.notifPrompt] = true }
     suspend fun setLock(enabled: Boolean, biometric: Boolean) = context.dataStore.edit {

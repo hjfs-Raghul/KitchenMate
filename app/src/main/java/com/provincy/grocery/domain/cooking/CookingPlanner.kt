@@ -11,7 +11,9 @@ data class DraftLine(
     val name: String,
     val family: UnitFamily,
     val requestedMilli: Long,
-    val confirmedExpired: Boolean = false
+    val confirmedExpired: Boolean = false,
+    /** Not used this time (missing or out of stock). Recorded as skipped; nothing is deducted. */
+    val skipped: Boolean = false
 )
 
 data class CookingDraft(

@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,7 +41,11 @@ import com.provincy.grocery.R
 import com.provincy.grocery.app.AppContainer
 import com.provincy.grocery.core.logging.DevLog
 import com.provincy.grocery.core.notifications.ExpiryScheduler
+import com.provincy.grocery.core.notifications.MealReminderScheduler
+import com.provincy.grocery.data.repository.Meal
+import com.provincy.grocery.data.repository.minuteFor
 import com.provincy.grocery.core.security.LockController
+import com.provincy.grocery.core.ui.ConfirmDialog
 import com.provincy.grocery.core.ui.Hairline
 import com.provincy.grocery.core.ui.KmScaffold
 import com.provincy.grocery.core.ui.LabeledSwitchRow
@@ -54,6 +59,7 @@ import java.time.LocalDate
 private sealed interface SettingsDialog {
     data object SetPin : SettingsDialog
     data object DisableLock : SettingsDialog
+    data object ConfirmReset : SettingsDialog
     data class ConfirmRestore(val uri: Uri) : SettingsDialog
     data class Message(val title: String, val body: String) : SettingsDialog
 }
@@ -71,6 +77,13 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         scope.launch {
             if (granted) { container.settings.setReminders(true); ExpiryScheduler.schedule(context, s.notifyHour) }
+            else snack.showSnackbar(context.getString(R.string.notification_permission_denied))
+        }
+    }
+
+    val mealPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        scope.launch {
+            if (granted) { container.settings.setMealReminders(true); MealReminderScheduler.apply(context, container.settings.current()) }
             else snack.showSnackbar(context.getString(R.string.notification_permission_denied))
         }
     }
@@ -128,6 +141,30 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
             Stepper(stringResource(R.string.old_purchase_after), s.oldPurchaseMonths, 1, 36, " " + stringResource(R.string.months)) { scope.launch { container.settings.setOldMonths(it) } }
             Hairline()
 
+            SectionTitle(stringResource(R.string.meal_reminders))
+            LabeledSwitchRow(stringResource(R.string.meal_reminders), stringResource(R.string.meal_reminders_desc), s.mealRemindersEnabled) { on ->
+                scope.launch {
+                    if (!on) { container.settings.setMealReminders(false); MealReminderScheduler.cancelAll(context) }
+                    else if (!ExpiryScheduler.hasPermission(context) && Build.VERSION.SDK_INT >= 33) mealPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else { container.settings.setMealReminders(true); MealReminderScheduler.apply(context, container.settings.current()) }
+                }
+            }
+            if (s.mealRemindersEnabled) Meal.entries.forEach { meal ->
+                val minute = s.minuteFor(meal)
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(meal.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = {
+                        android.app.TimePickerDialog(context, { _, h, m ->
+                            scope.launch {
+                                container.settings.setMealMinute(meal, h * 60 + m)
+                                MealReminderScheduler.scheduleNext(context, meal, h * 60 + m)
+                            }
+                        }, minute / 60, minute % 60, false).show()
+                    }) { Text(java.time.LocalTime.of(minute / 60, minute % 60).format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))) }
+                }
+            }
+            Hairline()
+
             SectionTitle(stringResource(R.string.app_lock))
             LabeledSwitchRow(stringResource(R.string.use_app_lock), stringResource(R.string.app_lock_desc), s.lockEnabled) { on ->
                 dialog = if (on) SettingsDialog.SetPin else SettingsDialog.DisableLock
@@ -146,6 +183,14 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                     OutlinedButton(enabled = !working, onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) }) { Text(stringResource(R.string.restore_backup)) }
                 }
             }
+            Hairline()
+
+            SectionTitle(stringResource(R.string.reset_section))
+            Text(stringResource(R.string.reset_desc), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(
+                enabled = !working, onClick = { dialog = SettingsDialog.ConfirmReset },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.padding(top = 8.dp)
+            ) { Text(stringResource(R.string.clear_all_data)) }
             Hairline()
 
             SectionTitle(stringResource(R.string.developer_options))
@@ -186,6 +231,12 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
         SettingsDialog.DisableLock -> PinVerifyDialog(container, onDismiss = { dialog = null }) {
             scope.launch { container.settings.setLock(false, false); container.pins.clear(); dialog = null }
         }
+        SettingsDialog.ConfirmReset -> ConfirmDialog(
+            title = stringResource(R.string.clear_all_data_title), text = stringResource(R.string.clear_all_data_body),
+            confirmLabel = stringResource(R.string.clear_all_data_confirm), onDismiss = { dialog = null },
+            // Runs on the app scope: this screen leaves composition as soon as onboarding takes over.
+            onConfirm = { dialog = null; container.appScope.launchIo { container.resetAll() } }
+        )
         is SettingsDialog.ConfirmRestore -> AlertDialog(
             onDismissRequest = { dialog = null }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.restore_backup)) }, text = { Text(stringResource(R.string.restore_warning)) },
