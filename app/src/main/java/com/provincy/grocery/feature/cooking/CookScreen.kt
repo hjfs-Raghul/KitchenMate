@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +48,7 @@ import kotlinx.coroutines.launch
 
 /** Cook tab: start a recipe or a custom dish, and discover recipes. */
 @Composable
-fun CookScreen(container: AppContainer, onOpenRecipe: (Long) -> Unit, onCustomDish: () -> Unit, onNewRecipe: () -> Unit) {
+fun CookScreen(container: AppContainer, onOpenRecipe: (Long) -> Unit, onNewRecipe: () -> Unit) {
     val vm = rememberVm { RecipesViewModel(container) }
     val list by vm.visible.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
@@ -58,12 +59,9 @@ fun CookScreen(container: AppContainer, onOpenRecipe: (Long) -> Unit, onCustomDi
 
     KmScaffold(
         title = stringResource(R.string.tab_cook),
-        actions = { IconButton(onClick = onNewRecipe) { Icon(Icons.Filled.Add, stringResource(R.string.new_recipe)) } }
+        floating = { FloatingActionButton(onClick = onNewRecipe) { Icon(Icons.Filled.Add, stringResource(R.string.new_recipe)) } }
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onCustomDish, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.custom_dish)) }
-            }
             OutlinedTextField(
                 value = query, onValueChange = { vm.query.value = it }, singleLine = true,
                 placeholder = { Text(stringResource(R.string.search_recipes)) },
@@ -82,7 +80,7 @@ fun CookScreen(container: AppContainer, onOpenRecipe: (Long) -> Unit, onCustomDi
             if (list.isEmpty()) EmptyState(
                 stringResource(if (tab == RecipeTab.FAVOURITES) R.string.no_favourites else R.string.no_recipes),
                 stringResource(if (tab == RecipeTab.FAVOURITES) R.string.no_favourites_body else R.string.no_recipes_body)
-            ) else LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            ) else LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
                 items(list, key = { it.recipe.id }) { s ->
                     SuggestionRow(s, showReasons = tab == RecipeTab.RECOMMENDED,
                         onClick = { onOpenRecipe(s.recipe.id) }, onFavourite = { scope.launch { vm.toggleFavourite(s.recipe) } })

@@ -75,3 +75,8 @@ expiry vs. old purchases, shortage handling, recommendations, receipt parsing, b
 - No food photography is bundled yet. Recipes show text only; `Recipe.imageKey` is reserved for bundled drawables.
 - English only; all strings are in `res/values/strings.xml` so translations can be added later.
 - Dietary matching is by ingredient name keywords and is only as good as the names in the recipe.
+
+## Updating the app without uninstalling
+Debug APKs from CI are signed with the committed `app/debug.keystore` and get a version code from the workflow run number,
+so each new APK installs over the previous one and keeps your data. (If you installed an older build signed with a different
+key, uninstall it once; after that, updates work.)

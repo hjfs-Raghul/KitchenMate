@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Restaurant
@@ -81,7 +82,7 @@ class HomeViewModel(c: AppContainer) : ViewModel() {
 @Composable
 fun HomeScreen(
     container: AppContainer, onOpenItem: (Long) -> Unit, onOpenRecipe: (Long) -> Unit, onTab: (String) -> Unit,
-    onRoute: (String) -> Unit, onAddItem: () -> Unit, onProfile: () -> Unit
+    onRoute: (String) -> Unit, onAddItem: () -> Unit, onProfile: () -> Unit, onSearch: () -> Unit
 ) {
     val vm = rememberVm { HomeViewModel(container) }
     val s by vm.state.collectAsStateWithLifecycle()
@@ -100,7 +101,10 @@ fun HomeScreen(
             s.household.isNotBlank() -> s.household
             else -> stringResource(R.string.app_name)
         },
-        actions = { IconButton(onClick = onProfile) { Icon(Icons.Filled.AccountCircle, stringResource(R.string.profile), Modifier.size(30.dp)) } }
+        actions = {
+            IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, stringResource(R.string.search)) }
+            IconButton(onClick = onProfile) { Icon(Icons.Filled.AccountCircle, stringResource(R.string.profile), Modifier.size(30.dp)) }
+        }
     ) { pad ->
         if (!s.loaded) return@KmScaffold
         LazyColumn(

@@ -14,13 +14,26 @@ android {
         applicationId = "com.provincy.kitchenmate"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        // CI runs always increase the version so each new APK installs as an update over the previous one.
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // A fixed debug key, committed to the repo, so every CI build is signed the same way and installs as an
+    // update over the previous one. (Debug builds only; never use this key for a release.)
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         debug {
+            signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }

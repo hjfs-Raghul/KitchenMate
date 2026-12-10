@@ -37,7 +37,9 @@ import com.provincy.grocery.core.common.Qty
 import com.provincy.grocery.core.common.QtyUnit
 import com.provincy.grocery.core.common.UnitFamily
 import com.provincy.grocery.core.ui.KmScaffold
+import com.provincy.grocery.core.ui.DropdownField
 import com.provincy.grocery.core.ui.SectionTitle
+import com.provincy.grocery.feature.family.CuisineOptions
 import com.provincy.grocery.data.local.Recipe
 import com.provincy.grocery.data.local.RecipeIngredient
 import kotlinx.coroutines.launch
@@ -85,7 +87,11 @@ fun RecipeEditScreen(container: AppContainer, recipeId: Long, onBack: () -> Unit
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.recipe_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(description, { description = it }, label = { Text(stringResource(R.string.description)) }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(cuisine, { cuisine = it }, label = { Text(stringResource(R.string.cuisine)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            val none = stringResource(R.string.cuisine_none)
+            DropdownField(
+                stringResource(R.string.cuisine), cuisine.ifBlank { none },
+                listOf(none) + (CuisineOptions + cuisine).filter { it.isNotBlank() }.distinct()
+            ) { cuisine = if (it == none) "" else it }
             OutlinedTextField(tags, { tags = it }, label = { Text(stringResource(R.string.tags_hint)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(dietTags, { dietTags = it }, label = { Text(stringResource(R.string.diet_tags_hint)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
