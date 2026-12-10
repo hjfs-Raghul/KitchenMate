@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +41,7 @@ import com.provincy.grocery.core.common.Qty
 import com.provincy.grocery.core.common.UnitFamily
 import com.provincy.grocery.core.ui.AmountField
 import com.provincy.grocery.core.ui.ChipRow
+import com.provincy.grocery.core.ui.DropdownField
 import com.provincy.grocery.core.ui.Hairline
 import com.provincy.grocery.core.ui.KmScaffold
 import com.provincy.grocery.core.ui.LocalStatusColors
@@ -58,6 +60,8 @@ fun CookSessionScreen(container: AppContainer, recipeId: Long, onBack: () -> Uni
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     val stock by vm.stock.collectAsStateWithLifecycle()
+    // Collected so every availability check made from vm.batches.value is current (it was stuck at zero before).
+    val liveBatches by vm.batches.collectAsStateWithLifecycle()
     var addDialog by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
 
@@ -114,32 +118,62 @@ fun CookSessionScreen(container: AppContainer, recipeId: Long, onBack: () -> Uni
 private fun LineEditor(vm: CookSessionViewModel, line: UiLine) {
     val colors = LocalStatusColors.current
     val hint = vm.hint(line)
-    val available = vm.availableFor(line)
+    val unavailable = vm.unavailable(line)
+    val usable = vm.usableFor(line)
+    val expiredOnly = !unavailable && !line.untracked && vm.availableFor(line) == 0L
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(line.name, style = MaterialTheme.typography.titleSmall)
-                if (line.skipped) {
-                    val why = if (available == null) R.string.skipped_not_in_pantry else R.string.skipped_out_of_stock
-                    Text(stringResource(R.string.skipped_because, stringResource(why)), style = MaterialTheme.typography.bodySmall, color = colors.soon)
-                } else {
-                    val info = buildList {
-                        hint?.let { add(stringResource(R.string.recipe_amount, Qty.format(it, line.family))) }
-                        if (available != null) add(stringResource(R.string.in_stock, Qty.format(available, line.family))) else add(stringResource(R.string.not_in_pantry))
-                    }.joinToString(" · ")
-                    Text(info, style = MaterialTheme.typography.bodySmall, color = if (available != null && available <= 0L) colors.out else MaterialTheme.colorScheme.onSurfaceVariant)
+                when {
+                    unavailable -> {
+                        Text(
+                            stringResource(if (line.itemId == null) R.string.not_in_pantry_red else R.string.out_of_stock_red),
+                            style = MaterialTheme.typography.bodySmall, color = colors.out
+                        )
+                        hint?.let { Text(stringResource(R.string.recipe_amount, Qty.format(it, line.family)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    line.skipped -> Text(stringResource(R.string.skipped_section), style = MaterialTheme.typography.bodySmall, color = colors.soon)
+                    else -> {
+                        val info = buildList {
+                            hint?.let { add(stringResource(R.string.recipe_amount, Qty.format(it, line.family))) }
+                            if (!line.untracked) add(stringResource(R.string.in_stock, Qty.format(usable, line.family)))
+                        }.joinToString(" · ")
+                        if (info.isNotEmpty()) Text(info, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (expiredOnly) Text(stringResource(R.string.uses_expired_note), style = MaterialTheme.typography.bodySmall, color = colors.expired)
+                    }
                 }
             }
-            if (line.skipped) TextButton(onClick = { line.skipped = false }) { Text(stringResource(R.string.include)) }
-            else {
-                TextButton(onClick = { line.skipped = true }) { Text(stringResource(R.string.skip)) }
-                IconButton(onClick = { vm.remove(line) }) { Icon(Icons.Filled.Close, stringResource(R.string.remove)) }
+            when {
+                unavailable -> Unit
+                line.skipped -> TextButton(onClick = { vm.include(line) }) { Text(stringResource(R.string.include)) }
+                else -> TextButton(onClick = { line.skipped = true }) { Text(stringResource(R.string.skip)) }
+            }
+            IconButton(onClick = { vm.remove(line) }) { Icon(Icons.Filled.Close, stringResource(R.string.remove)) }
+        }
+        if (line.choices.size > 1) {
+            val current = line.choices.firstOrNull { it.id == line.itemId }?.name ?: line.name
+            DropdownField(stringResource(R.string.using_item), current, line.choices.map { it.name }, Modifier.padding(top = 4.dp)) { picked ->
+                line.choices.firstOrNull { it.name == picked }?.let { vm.choose(line, it) }
             }
         }
-        if (!line.skipped) {
+        if (unavailable) {
+            if (line.onShoppingList) Text(stringResource(R.string.on_shopping_list), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            else OutlinedButton(onClick = { vm.addToShoppingList(line) }, modifier = Modifier.padding(top = 4.dp)) { Text(stringResource(R.string.add_to_shopping_list)) }
+        } else if (!line.skipped) {
             AmountField(stringResource(R.string.amount_used), line.amount, { line.typeAmount(it) }, line.family, line.unit) { u ->
                 Qty.parse(line.amount, line.unit)?.let { line.amount = Qty.plain(Qty.toUnit(it, u)) }
                 line.unit = u
+            }
+            if (vm.short(line)) {
+                val need = line.requested() ?: 0L
+                Text(stringResource(R.string.only_x_in_stock, Qty.format(usable, line.family), Qty.format(need, line.family)), style = MaterialTheme.typography.bodySmall, color = colors.out, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (!line.untracked && usable > 0L && (vm.short(line) || vm.isUsingAvailable(line))) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = vm.isUsingAvailable(line), onCheckedChange = { vm.useAvailable(line, it) })
+                    Text(stringResource(R.string.use_available_x, Qty.format(usable, line.family)), style = MaterialTheme.typography.bodyMedium)
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hint != null) AssistChip(onClick = { line.amount = Qty.plain(Qty.toUnit(hint, line.unit)); line.touched = false }, label = { Text(stringResource(R.string.use_recipe_amount)) })
@@ -185,11 +219,17 @@ private fun ReviewStep(vm: CookSessionViewModel, pad: PaddingValues, saving: Boo
             }
             Hairline()
         }
-        val skippedLines = vm.lines.filter { it.skipped }
+        val skippedLines = vm.lines.filter { !vm.active(it) }
         if (skippedLines.isNotEmpty()) item {
             SectionTitle(stringResource(R.string.skipped_section))
             Text(skippedLines.joinToString { it.name }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(stringResource(R.string.skipped_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        }
+        if (vm.recipe == null && vm.title.isNotBlank()) item {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                Checkbox(checked = vm.saveAsRecipe, onCheckedChange = { vm.saveAsRecipe = it })
+                Text(stringResource(R.string.save_as_recipe), style = MaterialTheme.typography.bodyMedium)
+            }
         }
         item {
             if (pendingExpired.isNotEmpty()) {

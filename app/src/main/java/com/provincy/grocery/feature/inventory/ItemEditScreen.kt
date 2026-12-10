@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
@@ -57,6 +59,15 @@ fun ItemEditScreen(container: AppContainer, itemId: Long, onDone: () -> Unit, on
     var opening by remember { mutableStateOf("") }
     var openingExpiry by remember { mutableStateOf<Long?>(null) }
 
+    var duplicate by remember { mutableStateOf<com.provincy.grocery.data.local.GroceryItem?>(null) }
+
+    suspend fun createNew() {
+        val id = container.inventory.createItem(name, categoryId!!, family, unit, null)
+        Qty.parse(opening, unit)?.takeIf { it > 0 }?.let {
+            container.inventory.addStock(id, it, Dates.today(), openingExpiry, null, StockSource.OPENING, TxType.OPENING_STOCK, "Opening stock")
+        }
+    }
+
     LaunchedEffect(existing) {
         val e = existing
         if (!loaded && e != null) {
@@ -104,10 +115,9 @@ fun ItemEditScreen(container: AppContainer, itemId: Long, onDone: () -> Unit, on
                 onClick = {
                     scope.launch {
                         if (isNew) {
-                            val id = container.inventory.createItem(name, categoryId!!, family, unit, null)
-                            Qty.parse(opening, unit)?.takeIf { it > 0 }?.let {
-                                container.inventory.addStock(id, it, Dates.today(), openingExpiry, null, StockSource.OPENING, TxType.OPENING_STOCK, "Opening stock")
-                            }
+                            val same = container.inventory.findSameProduct(name, family).firstOrNull()
+                            if (same != null) { duplicate = same; return@launch }
+                            createNew()
                         } else existing?.let { e ->
                             container.inventory.updateItem(e.item.copy(name = name.trim(), categoryId = categoryId!!, family = e.item.family, displayUnit = unit.name))
                         }
@@ -117,5 +127,29 @@ fun ItemEditScreen(container: AppContainer, itemId: Long, onDone: () -> Unit, on
                 modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)
             ) { Text(stringResource(R.string.save)) }
         }
+    }
+    duplicate?.let { d ->
+        AlertDialog(
+            onDismissRequest = { duplicate = null }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text(stringResource(R.string.already_exists_title, d.name)) },
+            text = { Text(stringResource(R.string.already_exists_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    duplicate = null
+                    scope.launch {
+                        Qty.parse(opening, unit)?.takeIf { it > 0 }?.let {
+                            container.inventory.addStock(d.id, it, Dates.today(), openingExpiry, null, StockSource.MANUAL, TxType.MANUAL_ADDITION, "Added")
+                        }
+                        onDone()
+                    }
+                }) { Text(stringResource(R.string.add_to_existing)) }
+            },
+            dismissButton = {
+                Column {
+                    TextButton(onClick = { duplicate = null; scope.launch { createNew(); onDone() } }) { Text(stringResource(R.string.create_separate)) }
+                    TextButton(onClick = { duplicate = null }) { Text(stringResource(R.string.cancel)) }
+                }
+            }
+        )
     }
 }

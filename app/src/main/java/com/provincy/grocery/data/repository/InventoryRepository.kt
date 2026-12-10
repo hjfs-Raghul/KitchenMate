@@ -12,6 +12,7 @@ import com.provincy.grocery.data.local.StockSource
 import com.provincy.grocery.data.local.StockTransaction
 import com.provincy.grocery.data.local.TxType
 import com.provincy.grocery.domain.inventory.ItemStock
+import com.provincy.grocery.domain.inventory.ItemMatcher
 import com.provincy.grocery.domain.inventory.StockEngine
 import com.provincy.grocery.domain.inventory.StockStatus
 import kotlinx.coroutines.flow.Flow
@@ -81,6 +82,30 @@ class InventoryRepository(private val db: AppDatabase, private val settings: Set
         val item = catalog.item(itemId) ?: error("Item not found")
         if (StockEngine.total(stock.activeBatches(itemId)) <= 0) return@withTransaction
         stock.insertTx(StockTransaction(itemId = itemId, type = TxType.STATUS_MARK, deltaMilli = 0, family = item.family, reason = status.name))
+    }
+
+    /** Active items that are the same product as [name] (ignoring case, order and plurals) in the same unit family. */
+    suspend fun findSameProduct(name: String, family: UnitFamily, excludeId: Long? = null): List<GroceryItem> =
+        catalog.items().filter { it.id != excludeId && it.family == family && ItemMatcher.sameProduct(it.name, name) }
+
+    /**
+     * Merges [fromId] into [intoId] in one transaction: batches, history, cooking records, shopping records and aliases all
+     * move to the surviving item, the old name becomes an alias, and the old item is archived. Stock is neither created nor lost.
+     */
+    suspend fun mergeItems(fromId: Long, intoId: Long) = db.withTransaction {
+        require(fromId != intoId) { "Choose a different item" }
+        val from = catalog.item(fromId) ?: error("Item not found")
+        val into = catalog.item(intoId) ?: error("Item not found")
+        require(from.family == into.family) { "Items must be measured the same way (weight, volume or count)" }
+        catalog.moveBatches(fromId, intoId)
+        catalog.moveTransactions(fromId, intoId)
+        catalog.moveCookingIngredients(fromId, intoId)
+        catalog.moveAllocations(fromId, intoId)
+        catalog.moveShoppingItems(fromId, intoId)
+        catalog.moveListItems(fromId, intoId)
+        catalog.moveAliases(fromId, intoId)
+        learnAlias(from.name, intoId)
+        catalog.updateItem(from.copy(archived = true))
     }
 
     /** Archives an item. Items that still hold stock cannot be archived, so quantities are never lost silently. */

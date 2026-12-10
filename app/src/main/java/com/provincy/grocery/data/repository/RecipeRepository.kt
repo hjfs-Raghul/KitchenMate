@@ -6,7 +6,6 @@ import com.provincy.grocery.data.local.FamilyMember
 import com.provincy.grocery.data.local.GroceryCategory
 import com.provincy.grocery.data.local.Recipe
 import com.provincy.grocery.data.local.RecipeIngredient
-import com.provincy.grocery.data.local.SeedData
 import com.provincy.grocery.data.local.UserProfile
 import com.provincy.grocery.domain.inventory.DefaultCategories
 
@@ -44,12 +43,16 @@ class RecipeRepository(private val db: AppDatabase) {
         newId
     }
 
-    suspend fun seedIfEmpty() = db.withTransaction {
-        if (dao.count() > 0) return@withTransaction
-        SeedData.recipes.forEach { s ->
-            val id = dao.insertRecipe(s.recipe)
-            dao.insertIngredients(s.ingredients.map { RecipeIngredient(recipeId = id, name = it.name, family = it.family, amountMilli = it.milli, optional = it.optional) })
-        }
+    /** Older versions shipped sample recipes. They are removed unless they were favourited or already cooked. */
+    suspend fun removeUnusedBuiltIns() = dao.deleteUnusedBuiltIns()
+
+    /** Saves a dish that was just cooked as a recipe, unless one with the same name exists. Returns the new id, or null. */
+    suspend fun saveFromCooking(name: String, servings: Int, lines: List<RecipeIngredient>): Long? = db.withTransaction {
+        val title = name.trim()
+        if (title.isEmpty() || lines.isEmpty() || dao.countByName(title) > 0) return@withTransaction null
+        val id = dao.insertRecipe(Recipe(name = title, servings = servings.coerceAtLeast(1), isBuiltIn = false))
+        dao.insertIngredients(lines.map { it.copy(id = 0, recipeId = id) })
+        id
     }
 }
 

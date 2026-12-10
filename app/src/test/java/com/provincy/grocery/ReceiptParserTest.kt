@@ -106,4 +106,16 @@ class ReceiptParserTest {
         assertEquals(2L, ItemMatcher.match("Tur Dal", items))
         assertNull(ItemMatcher.match("Saffron", items))
     }
+
+    @Test fun partialMatchingHandlesPluralsAndExtraWords() {
+        val items = listOf(T.item(1, "Chickens"), T.item(2, "Chicken breast"), T.item(3, "Coconut oil"), T.item(4, "Rice flour"))
+        val ids = ItemMatcher.candidates("Chicken", items).map { it.itemId }
+        assertEquals(1L, ids.first())          // plural of the same word is the best match
+        assertEquals(true, 2L in ids)          // "chicken breast" is a weaker partial match
+        assertEquals(true, ItemMatcher.sameProduct("Chicken", "chickens"))
+        assertEquals(false, ItemMatcher.sameProduct("Chicken", "Chicken breast"))
+        assertNull(ItemMatcher.match("Coconut", items))   // coconut is not coconut oil
+        assertNull(ItemMatcher.match("Rice", items))      // rice is not rice flour
+        assertEquals(2L, ItemMatcher.match("Boneless chicken breast", items))
+    }
 }

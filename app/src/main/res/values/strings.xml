@@ -356,4 +356,22 @@
     <string name="clear_all_data_title">Clear all data?</string>
     <string name="clear_all_data_body">This permanently deletes your pantry, shopping list, cooking and stock history, recipes you added, family profiles, settings and app lock. It cannot be undone, and you will go back to the welcome screen.</string>
     <string name="clear_all_data_confirm">Clear everything</string>
+    <string name="out_of_stock_red">Out of stock</string>
+    <string name="not_in_pantry_red">Not in your pantry</string>
+    <string name="only_x_in_stock">Only %1$s in stock (recipe needs %2$s)</string>
+    <string name="use_available_x">Use available (%1$s)</string>
+    <string name="add_to_shopping_list">Add to shopping list</string>
+    <string name="on_shopping_list">On shopping list</string>
+    <string name="using_item">Using from pantry</string>
+    <string name="save_as_recipe">Save as a recipe so I can cook it again</string>
+    <string name="need_stock_to_cook">Add stock or lower the amount to continue.</string>
+    <string name="uses_expired_note">Only expired stock is left. It will be used if included.</string>
+    <string name="already_exists_title">“%1$s” already exists</string>
+    <string name="already_exists_body">Add the quantity to the existing item instead of creating a duplicate?</string>
+    <string name="add_to_existing">Add to existing</string>
+    <string name="create_separate">Create separate item</string>
+    <string name="merge_into">Merge into…</string>
+    <string name="merge_title">Merge “%1$s” into</string>
+    <string name="merge_body">All stock and history move to the item you pick. This item is then hidden.</string>
+    <string name="merge_none">No other item with the same type of measurement.</string>
 </resources>

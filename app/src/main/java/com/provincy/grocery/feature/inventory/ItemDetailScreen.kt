@@ -1,6 +1,7 @@
 package com.provincy.grocery.feature.inventory
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -73,12 +74,15 @@ class ItemDetailViewModel(private val c: AppContainer, private val itemId: Long)
     suspend fun writeOff(batchId: Long, qty: Long, reason: String?) = c.inventory.writeOff(batchId, qty, reason)
     suspend fun markStatus(status: StockStatus) = c.inventory.markStatus(itemId, status)
     suspend fun archive(): Boolean = c.inventory.archiveItem(itemId)
+    suspend fun mergeTargets() = c.inventory.items().filter { it.id != itemId }
+    suspend fun mergeInto(targetId: Long) = c.inventory.mergeItems(itemId, targetId)
 }
 
 private sealed interface Dlg {
     data object Add : Dlg
     data object Adjust : Dlg
     data object Archive : Dlg
+    data object Merge : Dlg
     data class WriteOff(val batch: StockBatch) : Dlg
 }
 
@@ -134,6 +138,7 @@ fun ItemDetailScreen(container: AppContainer, itemId: Long, onBack: () -> Unit, 
                 }
                 Hairline()
             }
+            item { TextButton(onClick = { dlg = Dlg.Merge }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.merge_into)) } }
             item { TextButton(onClick = { dlg = Dlg.Archive }, modifier = Modifier.padding(top = 16.dp)) { Text(stringResource(R.string.remove_item)) } }
         }
     }
@@ -150,6 +155,36 @@ fun ItemDetailScreen(container: AppContainer, itemId: Long, onBack: () -> Unit, 
             confirmLabel = stringResource(R.string.remove), onDismiss = { dlg = null },
             onConfirm = { scope.launch { if (vm.archive()) onBack() else { dlg = null; snack.showSnackbar("This item still has stock. Set it to zero first.") } } }
         )
+        Dlg.Merge -> {
+            var targets by remember { mutableStateOf<List<com.provincy.grocery.data.local.GroceryItem>?>(null) }
+            androidx.compose.runtime.LaunchedEffect(Unit) { targets = vm.mergeTargets().filter { it.family == s!!.item.family } }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { dlg = null }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                title = { Text(stringResource(R.string.merge_title, s!!.item.name)) },
+                text = {
+                    Column {
+                        Text(stringResource(R.string.merge_body), style = MaterialTheme.typography.bodySmall)
+                        val list = targets.orEmpty()
+                        if (targets != null && list.isEmpty()) Text(stringResource(R.string.merge_none), modifier = Modifier.padding(top = 8.dp))
+                        // Same-product duplicates first, since they are the likely target.
+                        val sorted = list.sortedBy { if (com.provincy.grocery.domain.inventory.ItemMatcher.sameProduct(it.name, s!!.item.name)) 0 else 1 }
+                        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(top = 8.dp)) {
+                            sorted.forEach { t ->
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        runCatching { vm.mergeInto(t.id) }
+                                            .onSuccess { dlg = null; onBack() }
+                                            .onFailure { dlg = null; snack.showSnackbar(it.message ?: "Could not merge") }
+                                    }
+                                }) { Text(t.name) }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = { dlg = null }) { Text(stringResource(R.string.cancel)) } }
+            )
+        }
         is Dlg.WriteOff -> WriteOffDialog(s!!, d.batch, onDismiss = { dlg = null }) { q, r ->
             scope.launch { runCatching { vm.writeOff(d.batch.id, q, r) }.onFailure { snack.showSnackbar(it.message ?: "Could not record wastage") }; dlg = null }
         }
