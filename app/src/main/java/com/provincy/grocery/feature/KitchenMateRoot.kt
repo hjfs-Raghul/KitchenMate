@@ -52,6 +52,7 @@ import com.provincy.grocery.feature.cooking.CookEditScreen
 import com.provincy.grocery.feature.cooking.CookScreen
 import com.provincy.grocery.feature.cooking.CookSessionScreen
 import com.provincy.grocery.feature.dashboard.HomeScreen
+import com.provincy.grocery.feature.dashboard.SearchScreen
 import com.provincy.grocery.feature.family.FamilyScreen
 import com.provincy.grocery.feature.family.MemberEditScreen
 import com.provincy.grocery.feature.history.CookingHistoryScreen
@@ -150,8 +151,11 @@ private fun AppNavigation(container: AppContainer) {
                 HomeScreen(
                     container, onOpenItem = { nav.navigate(Routes.item(it)) }, onOpenRecipe = { nav.navigate(Routes.recipe(it)) },
                     onTab = { nav.navigateTab(it) }, onRoute = { nav.navigate(it) },
-                    onAddItem = { nav.navigate(Routes.itemEdit(0)) }, onProfile = { nav.navigate(Routes.PROFILE) }
+                    onAddItem = { nav.navigate(Routes.itemEdit(0)) }, onProfile = { nav.navigate(Routes.PROFILE) }, onSearch = { nav.navigate(Routes.SEARCH) }
                 )
+            }
+            composable(Routes.SEARCH) {
+                SearchScreen(container, onBack = { nav.popBackStack() }, onOpenItem = { nav.navigate(Routes.item(it)) }, onOpenRecipe = { nav.navigate(Routes.recipe(it)) })
             }
             composable(Routes.PROFILE) {
                 ProfileScreen(container, onBack = { nav.popBackStack() }, onRoute = { nav.navigate(it) })
@@ -160,7 +164,7 @@ private fun AppNavigation(container: AppContainer) {
                 PantryScreen(container, onOpenItem = { nav.navigate(Routes.item(it)) }, onAddItem = { nav.navigate(Routes.itemEdit(0)) })
             }
             composable(Routes.COOK) {
-                CookScreen(container, onOpenRecipe = { nav.navigate(Routes.recipe(it)) }, onCustomDish = { nav.navigate(Routes.cookSession(0)) }, onNewRecipe = { nav.navigate(Routes.recipeEdit(0)) })
+                CookScreen(container, onOpenRecipe = { nav.navigate(Routes.recipe(it)) }, onNewRecipe = { nav.navigate(Routes.recipeEdit(0)) })
             }
             composable(Routes.SHOPPING) {
                 ShoppingScreen(container, onReview = { nav.navigate(Routes.PURCHASE_REVIEW) }, onScan = { nav.navigate(Routes.RECEIPT_SCAN) }, onHistory = { nav.navigate(Routes.HISTORY_SHOPPING) })

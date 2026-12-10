@@ -374,4 +374,11 @@
     <string name="merge_title">Merge “%1$s” into</string>
     <string name="merge_body">All stock and history move to the item you pick. This item is then hidden.</string>
     <string name="merge_none">No other item with the same type of measurement.</string>
+    <string name="cuisine_none">Not specified</string>
+    <string name="use_recipe_chip">Use recipe</string>
+    <string name="use_available_chip">Use available</string>
+    <string name="search_everything">Search pantry and recipes</string>
+    <string name="search_pantry_results">In your pantry</string>
+    <string name="search_recipe_results">Recipes</string>
+    <string name="search_nothing">Nothing found</string>
 </resources>

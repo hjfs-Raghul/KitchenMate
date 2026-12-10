@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+enum class AmountMode { NONE, RECIPE, AVAILABLE }
+
 /** One editable ingredient row. For a recipe the amount starts at the recipe quantity for the chosen servings. */
 class UiLine(
     val key: Long, itemId: Long?, name: String, val family: UnitFamily, unit: QtyUnit,
@@ -50,7 +52,9 @@ class UiLine(
     /** Pantry items the user may pick from when the match is not certain. */
     var choices by mutableStateOf<List<GroceryItem>>(emptyList())
     var onShoppingList by mutableStateOf(false)
-    fun typeAmount(v: String) { amount = v; touched = true }
+    /** Which quick choice the amount currently equals. Typing or tapping a quantity clears it. */
+    var mode by mutableStateOf(AmountMode.NONE)
+    fun typeAmount(v: String) { amount = v; touched = true; mode = AmountMode.NONE }
     fun requested(): Long? = Qty.parse(amount, unit)
 }
 
@@ -96,7 +100,7 @@ class CookSessionViewModel(private val c: AppContainer, private val recipeId: Lo
                     val byItem = c.inventory.observeActiveBatches().first().groupBy { it.itemId }
                     val today = Dates.today()
                     lines.forEach { l ->
-                        hint(l)?.let { l.amount = Qty.plain(Qty.toUnit(it, l.unit)) }
+                        hint(l)?.let { l.amount = Qty.plain(Qty.toUnit(it, l.unit)); l.mode = AmountMode.RECIPE }
                         l.skipped = fresh(l, byItem, today) <= 0L
                     }
                 }
@@ -112,7 +116,7 @@ class CookSessionViewModel(private val c: AppContainer, private val recipeId: Lo
         line.unit = QtyUnit.valueOf(item.displayUnit)
         line.alsoItemIds = allItems.filter { it.id != item.id && it.family == item.family && ItemMatcher.sameProduct(it.name, item.name) }.map { it.id }
         line.confirmedExpired = false
-        if (!line.touched) hint(line)?.let { line.amount = Qty.plain(Qty.toUnit(it, line.unit)) }
+        if (!line.touched) hint(line)?.let { line.amount = Qty.plain(Qty.toUnit(it, line.unit)); line.mode = AmountMode.RECIPE }
     }
 
     /** The user chose a different pantry item for this ingredient; remember the choice for next time. */
@@ -125,7 +129,7 @@ class CookSessionViewModel(private val c: AppContainer, private val recipeId: Lo
     /** Changes servings and refreshes every recipe-filled amount the user has not edited by hand. */
     fun changeServings(n: Int) {
         servings = n.coerceIn(1, 99)
-        lines.filter { !it.touched }.forEach { l -> hint(l)?.let { l.amount = Qty.plain(Qty.toUnit(it, l.unit)) } }
+        lines.filter { !it.touched }.forEach { l -> hint(l)?.let { l.amount = Qty.plain(Qty.toUnit(it, l.unit)); l.mode = AmountMode.RECIPE } }
     }
 
     fun hint(line: UiLine): Long? = line.recipeBaseMilli?.let { Qty.scale(it, recipe?.servings ?: 1, servings) }
@@ -173,13 +177,15 @@ class CookSessionViewModel(private val c: AppContainer, private val recipeId: Lo
     /** Not enough usable stock for the requested amount. */
     fun short(line: UiLine): Boolean = active(line) && !line.untracked && (line.requested() ?: 0L) > usableFor(line)
 
-    /** "Use available": sets the amount to whatever can be used. Unticking restores the recipe amount. */
-    fun useAvailable(line: UiLine, on: Boolean) {
-        if (on) { line.typeAmount(Qty.plain(Qty.toUnit(usableFor(line), line.unit))) }
-        else { line.touched = false; hint(line)?.let { line.amount = Qty.plain(Qty.toUnit(it, line.unit)) } }
+    /** "Use available" chip: the amount becomes whatever can be used now. */
+    fun useAvailable(line: UiLine) {
+        line.amount = Qty.plain(Qty.toUnit(usableFor(line), line.unit)); line.touched = true; line.mode = AmountMode.AVAILABLE
     }
 
-    fun isUsingAvailable(line: UiLine): Boolean = (line.requested() ?: -1L) == usableFor(line) && usableFor(line) > 0L
+    /** "Use recipe" chip: back to the recipe quantity for the chosen servings. */
+    fun useRecipe(line: UiLine) {
+        hint(line)?.let { line.amount = Qty.plain(Qty.toUnit(it, line.unit)) }; line.touched = false; line.mode = AmountMode.RECIPE
+    }
 
     /** Including an expired-only line means agreeing to use expired stock. */
     fun include(line: UiLine) {

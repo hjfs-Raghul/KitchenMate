@@ -39,6 +39,7 @@ object Routes {
     fun memberEdit(id: Long) = "memberEdit/$id"
     const val SETTINGS = "settings"
     const val PROFILE = "profile"
+    const val SEARCH = "search"
 
     val tabs = listOf(HOME, PANTRY, COOK, SHOPPING)
 }

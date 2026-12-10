@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -169,14 +170,9 @@ private fun LineEditor(vm: CookSessionViewModel, line: UiLine) {
                 val need = line.requested() ?: 0L
                 Text(stringResource(R.string.only_x_in_stock, Qty.format(usable, line.family), Qty.format(need, line.family)), style = MaterialTheme.typography.bodySmall, color = colors.out, modifier = Modifier.padding(top = 4.dp))
             }
-            if (!line.untracked && usable > 0L && (vm.short(line) || vm.isUsingAvailable(line))) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = vm.isUsingAvailable(line), onCheckedChange = { vm.useAvailable(line, it) })
-                    Text(stringResource(R.string.use_available_x, Qty.format(usable, line.family)), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (hint != null) AssistChip(onClick = { line.amount = Qty.plain(Qty.toUnit(hint, line.unit)); line.touched = false }, label = { Text(stringResource(R.string.use_recipe_amount)) })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                if (hint != null) FilterChip(selected = line.mode == AmountMode.RECIPE, onClick = { vm.useRecipe(line) }, label = { Text(stringResource(R.string.use_recipe_chip)) })
+                if (!line.untracked && usable > 0L) FilterChip(selected = line.mode == AmountMode.AVAILABLE, onClick = { vm.useAvailable(line) }, label = { Text(stringResource(R.string.use_available_chip)) })
             }
             QuickQuantityRow(line.family) { m -> line.typeAmount(Qty.plain(Qty.toUnit(m, line.unit))) }
         }
