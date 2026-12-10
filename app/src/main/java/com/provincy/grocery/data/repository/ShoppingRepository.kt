@@ -56,9 +56,11 @@ class ShoppingRepository(private val db: AppDatabase, private val inventory: Inv
         return stock.filter { it.item.id !in listed && (it.status == StockStatus.OUT || it.status == StockStatus.LIMITED) }
             .sortedBy { if (it.status == StockStatus.OUT) 0 else 1 }
             .map { s ->
-                val pack = s.item.packageSizeMilli ?: 0L
+                // Aim for the learned "high" level; with no history yet, suggest one standard pack (1 kg, 1 L or 1 piece).
+                val fallback = if (s.item.family == UnitFamily.COUNT) 1_000L else 1_000_000L
+                val pack = s.item.packageSizeMilli ?: fallback
                 val target = maxOf(s.highMilli ?: 0L, pack, (s.lowMilli ?: 0L) * 2)
-                SuggestedItem(s, (target - s.totalMilli).coerceAtLeast(pack).coerceAtLeast(1L))
+                SuggestedItem(s, (target - s.totalMilli).coerceAtLeast(pack))
             }
     }
 

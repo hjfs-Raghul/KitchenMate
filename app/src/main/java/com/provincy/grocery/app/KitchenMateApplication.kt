@@ -3,6 +3,7 @@ package com.provincy.grocery.app
 import android.app.Application
 import com.provincy.grocery.core.logging.DevLog
 import com.provincy.grocery.core.notifications.ExpiryScheduler
+import com.provincy.grocery.core.notifications.MealReminderScheduler
 
 class KitchenMateApplication : Application() {
     lateinit var container: AppContainer
@@ -19,6 +20,7 @@ class KitchenMateApplication : Application() {
             DevLog.enabled = s.developerMode
             DevLog.d("App", "Started, version ${BuildConfigInfo.version(this@KitchenMateApplication)}")
             if (s.remindersEnabled) ExpiryScheduler.schedule(this@KitchenMateApplication, s.notifyHour)
+            MealReminderScheduler.apply(this@KitchenMateApplication, s)
         }
     }
 }

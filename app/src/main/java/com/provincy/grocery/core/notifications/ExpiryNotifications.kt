@@ -107,6 +107,7 @@ class TimeChangeReceiver : BroadcastReceiver() {
             try {
                 val s = container.settings.current()
                 if (s.remindersEnabled) ExpiryScheduler.schedule(context, s.notifyHour)
+                MealReminderScheduler.apply(context, s)
             } finally { pending.finish() }
         }
     }

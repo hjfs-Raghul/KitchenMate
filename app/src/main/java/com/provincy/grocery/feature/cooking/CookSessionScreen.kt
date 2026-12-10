@@ -88,9 +88,9 @@ fun CookSessionScreen(container: AppContainer, recipeId: Long, onBack: () -> Uni
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.servings), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { if (vm.servings > 1) vm.servings-- }) { Text("−") }
+                    OutlinedButton(onClick = { vm.changeServings(vm.servings - 1) }) { Text("−") }
                     Text(vm.servings.toString(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
-                    OutlinedButton(onClick = { vm.servings++ }) { Text("+") }
+                    OutlinedButton(onClick = { vm.changeServings(vm.servings + 1) }) { Text("+") }
                 }
                 Text(stringResource(R.string.choose_quantities_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 SectionTitle(stringResource(R.string.ingredients))
@@ -119,19 +119,33 @@ private fun LineEditor(vm: CookSessionViewModel, line: UiLine) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(line.name, style = MaterialTheme.typography.titleSmall)
-                val info = buildList {
-                    hint?.let { add(stringResource(R.string.recipe_amount, Qty.format(it, line.family))) }
-                    if (available != null) add(stringResource(R.string.in_stock, Qty.format(available, line.family))) else add(stringResource(R.string.not_in_pantry))
-                }.joinToString(" · ")
-                Text(info, style = MaterialTheme.typography.bodySmall, color = if (available != null && available <= 0L) colors.out else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (line.skipped) {
+                    val why = if (available == null) R.string.skipped_not_in_pantry else R.string.skipped_out_of_stock
+                    Text(stringResource(R.string.skipped_because, stringResource(why)), style = MaterialTheme.typography.bodySmall, color = colors.soon)
+                } else {
+                    val info = buildList {
+                        hint?.let { add(stringResource(R.string.recipe_amount, Qty.format(it, line.family))) }
+                        if (available != null) add(stringResource(R.string.in_stock, Qty.format(available, line.family))) else add(stringResource(R.string.not_in_pantry))
+                    }.joinToString(" · ")
+                    Text(info, style = MaterialTheme.typography.bodySmall, color = if (available != null && available <= 0L) colors.out else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            IconButton(onClick = { vm.remove(line) }) { Icon(Icons.Filled.Close, stringResource(R.string.remove)) }
+            if (line.skipped) TextButton(onClick = { line.skipped = false }) { Text(stringResource(R.string.include)) }
+            else {
+                TextButton(onClick = { line.skipped = true }) { Text(stringResource(R.string.skip)) }
+                IconButton(onClick = { vm.remove(line) }) { Icon(Icons.Filled.Close, stringResource(R.string.remove)) }
+            }
         }
-        AmountField(stringResource(R.string.amount_used), line.amount, { line.amount = it }, line.family, line.unit) { line.unit = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (hint != null) AssistChip(onClick = { line.amount = Qty.plain(Qty.toUnit(hint, line.unit)) }, label = { Text(stringResource(R.string.use_recipe_amount)) })
+        if (!line.skipped) {
+            AmountField(stringResource(R.string.amount_used), line.amount, { line.typeAmount(it) }, line.family, line.unit) { u ->
+                Qty.parse(line.amount, line.unit)?.let { line.amount = Qty.plain(Qty.toUnit(it, u)) }
+                line.unit = u
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (hint != null) AssistChip(onClick = { line.amount = Qty.plain(Qty.toUnit(hint, line.unit)); line.touched = false }, label = { Text(stringResource(R.string.use_recipe_amount)) })
+            }
+            QuickQuantityRow(line.family) { m -> line.typeAmount(Qty.plain(Qty.toUnit(m, line.unit))) }
         }
-        QuickQuantityRow(line.family) { m -> line.amount = Qty.plain(Qty.toUnit(m, line.unit)) }
     }
 }
 
@@ -170,6 +184,12 @@ private fun ReviewStep(vm: CookSessionViewModel, pad: PaddingValues, saving: Boo
                 }
             }
             Hairline()
+        }
+        val skippedLines = vm.lines.filter { it.skipped }
+        if (skippedLines.isNotEmpty()) item {
+            SectionTitle(stringResource(R.string.skipped_section))
+            Text(skippedLines.joinToString { it.name }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.skipped_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         }
         item {
             if (pendingExpired.isNotEmpty()) {

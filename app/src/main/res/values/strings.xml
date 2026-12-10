@@ -111,7 +111,7 @@
     <string name="dish_name">Dish name</string>
     <string name="servings">Servings</string>
     <string name="n_servings">%1$d servings</string>
-    <string name="choose_quantities_hint">Choose roughly how much you use each time. Nothing is deducted until you confirm.</string>
+    <string name="choose_quantities_hint">Amounts start from the recipe for your servings. Change any of them. Nothing is deducted until you confirm.</string>
     <string name="recipe_amount">Recipe: %1$s</string>
     <string name="in_stock">In stock: %1$s</string>
     <string name="not_in_pantry">Not in pantry</string>
@@ -285,7 +285,7 @@
     <string name="set_status">Set status</string>
     <string name="add_date">Add %1$s</string>
     <string name="low_label">Limited</string>
-    <string name="pack_size_hint">Used as the starting quantity. Packs can differ in size, so you can change it.</string>
+    <string name="pack_size_hint">The size of one pack you usually buy, for example 1 kg of sugar. When you add a new item and leave Quantity on hand empty, one pack is used as the starting quantity. It also sets how much is suggested when you run low.</string>
     <string name="status_hint">Tap a badge to tell KitchenMate whether this amount is Limited, Sufficient or Plenty. It learns from your refills too.</string>
     <string name="stock_levels_learned">Learned from refills: limited at or below %1$s, plenty from about %2$s.</string>
     <string name="stock_levels_unknown">No status yet. It appears after your first refill, or when you tap Set status.</string>
@@ -331,4 +331,29 @@
     <string name="receipt_items">ITEMS</string>
     <string name="receipt_footer">Tap an item to change or remove it.\nBought items drop off when you record the purchase.</string>
     <string name="remove_from_list">Remove</string>
+    <string name="pack_size_line">Usual pack size: %1$s</string>
+    <string name="display_unit">Display unit</string>
+    <string name="skip">Skip</string>
+    <string name="include">Include</string>
+    <string name="skipped_because">Skipped: %1$s</string>
+    <string name="skipped_not_in_pantry">not in your pantry</string>
+    <string name="skipped_out_of_stock">out of stock</string>
+    <string name="skipped_section">Skipped</string>
+    <string name="skipped_note">Skipped ingredients are not deducted from your pantry. They are listed in the history as skipped.</string>
+    <string name="skipped_history_note">Left out because they were missing or out of stock. Nothing was deducted for them.</string>
+    <string name="meal_reminders">Meal reminders</string>
+    <string name="meal_reminders_desc">A gentle nudge at meal times to record what you cooked, so your pantry stays accurate.</string>
+    <string name="meal_breakfast">Breakfast</string>
+    <string name="meal_lunch">Lunch</string>
+    <string name="meal_dinner">Dinner</string>
+    <string name="meal_notif_title">Time for %1$s?</string>
+    <string name="meal_notif_text">Cooked something? Record it so your pantry stays up to date.</string>
+    <string name="meal_channel_name">Meal reminders</string>
+    <string name="meal_channel_desc">Reminders to record breakfast, lunch and dinner</string>
+    <string name="reset_section">Start fresh</string>
+    <string name="reset_desc">Remove all data from this phone and set KitchenMate up again from the beginning. Save a backup first if you may want it back.</string>
+    <string name="clear_all_data">Clear all data</string>
+    <string name="clear_all_data_title">Clear all data?</string>
+    <string name="clear_all_data_body">This permanently deletes your pantry, shopping list, cooking and stock history, recipes you added, family profiles, settings and app lock. It cannot be undone, and you will go back to the welcome screen.</string>
+    <string name="clear_all_data_confirm">Clear everything</string>
 </resources>

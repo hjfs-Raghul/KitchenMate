@@ -21,17 +21,22 @@ import com.provincy.grocery.domain.cooking.CookingPlanner
 import com.provincy.grocery.domain.cooking.DraftLine
 import com.provincy.grocery.domain.cooking.LinePreview
 import com.provincy.grocery.domain.inventory.ItemMatcher
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** One editable ingredient row. The amount starts EMPTY: quantities are chosen fresh every time. */
+/** One editable ingredient row. For a recipe the amount starts at the recipe quantity for the chosen servings. */
 class UiLine(
     val key: Long, val itemId: Long?, val name: String, val family: UnitFamily, unit: QtyUnit,
     /** Recipe quantity for the recipe's base servings (milli). Shown only as a hint. */
     val recipeBaseMilli: Long?
 ) {
     var amount by mutableStateOf("")
+    /** True once the user typed an amount, so a servings change no longer overwrites it. */
+    var touched = false
+    var skipped by mutableStateOf(false)
     var unit by mutableStateOf(unit)
+    fun typeAmount(v: String) { amount = v; touched = true }
     var confirmedExpired by mutableStateOf(false)
     fun requested(): Long? = Qty.parse(amount, unit)
 }
@@ -39,7 +44,7 @@ class UiLine(
 class CookSessionViewModel(private val c: AppContainer, private val recipeId: Long) : ViewModel() {
     var recipe by mutableStateOf<Recipe?>(null); private set
     var title by mutableStateOf("")
-    var servings by mutableIntStateOf(2)
+    var servings by mutableIntStateOf(2); private set
     var reviewing by mutableStateOf(false)
     var ready by mutableStateOf(false); private set
     val lines = mutableStateListOf<UiLine>()
@@ -63,10 +68,24 @@ class CookSessionViewModel(private val c: AppContainer, private val recipeId: Lo
                         val unit = item?.let { QtyUnit.valueOf(it.displayUnit) } ?: defaultUnit(ing.family)
                         lines += UiLine(nextKey++, item?.id, item?.name ?: ing.name, ing.family, unit, ing.amountMilli)
                     }
+                    // Pre-fill from the recipe, and leave out what cannot be used: not in the pantry, or none left.
+                    val byItem = c.inventory.observeActiveBatches().first().groupBy { it.itemId }
+                    val today = Dates.today()
+                    lines.forEach { l ->
+                        hint(l)?.let { l.amount = Qty.plain(Qty.toUnit(it, l.unit)) }
+                        val available = l.itemId?.let { id -> byItem[id].orEmpty().filter { b -> b.expiryDate == null || b.expiryDate >= today }.sumOf { b -> b.remainingMilli } }
+                        l.skipped = available == null || available <= 0L
+                    }
                 }
             }
             ready = true
         }
+    }
+
+    /** Changes servings and refreshes every recipe-filled amount the user has not edited by hand. */
+    fun changeServings(n: Int) {
+        servings = n.coerceIn(1, 99)
+        lines.filter { !it.touched }.forEach { l -> hint(l)?.let { l.amount = Qty.plain(Qty.toUnit(it, l.unit)) } }
     }
 
     fun hint(line: UiLine): Long? = line.recipeBaseMilli?.let { Qty.scale(it, recipe?.servings ?: 1, servings) }
@@ -83,18 +102,21 @@ class CookSessionViewModel(private val c: AppContainer, private val recipeId: Lo
 
     private fun defaultUnit(f: UnitFamily) = when (f) { UnitFamily.MASS -> QtyUnit.G; UnitFamily.VOLUME -> QtyUnit.ML; UnitFamily.COUNT -> QtyUnit.PIECE }
 
-    fun canReview(): Boolean = lines.isNotEmpty() && lines.all { (it.requested() ?: 0L) > 0 }
+    fun canReview(): Boolean {
+        val active = lines.filter { !it.skipped }
+        return active.isNotEmpty() && active.all { (it.requested() ?: 0L) > 0 }
+    }
 
     private fun draft(accept: Boolean) = CookingDraft(
         title = title.trim(), recipeId = recipe?.id, servings = servings,
-        lines = lines.map { DraftLine(it.key, it.itemId, it.name, it.family, it.requested() ?: 0L, it.confirmedExpired) },
+        lines = lines.map { DraftLine(it.key, it.itemId, it.name, it.family, if (it.skipped) 0L else it.requested() ?: 0L, it.confirmedExpired, it.skipped) },
         acceptShortage = accept
     )
 
     fun previews(): List<LinePreview> {
         val today = Dates.today()
         val byItem = batches.value
-        return draft(false).lines.map { CookingPlanner.preview(it, byItem[it.itemId].orEmpty(), today) }
+        return draft(false).lines.filter { !it.skipped }.map { CookingPlanner.preview(it, byItem[it.itemId].orEmpty(), today) }
     }
 
     fun availableFor(line: UiLine): Long? {

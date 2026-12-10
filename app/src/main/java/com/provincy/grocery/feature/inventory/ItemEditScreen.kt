@@ -34,6 +34,7 @@ import com.provincy.grocery.core.ui.ChipRow
 import com.provincy.grocery.core.ui.DateField
 import com.provincy.grocery.core.ui.KmScaffold
 import com.provincy.grocery.core.ui.SectionTitle
+import com.provincy.grocery.core.ui.UnitPicker
 import com.provincy.grocery.data.local.StockSource
 import com.provincy.grocery.data.local.TxType
 import com.provincy.grocery.domain.inventory.CommonItems
@@ -53,7 +54,6 @@ fun ItemEditScreen(container: AppContainer, itemId: Long, onDone: () -> Unit, on
     var categoryId by remember { mutableStateOf<Long?>(null) }
     var family by remember { mutableStateOf(UnitFamily.MASS) }
     var unit by remember { mutableStateOf(QtyUnit.KG) }
-    var pkg by remember { mutableStateOf("") }
     var opening by remember { mutableStateOf("") }
     var openingExpiry by remember { mutableStateOf<Long?>(null) }
 
@@ -62,7 +62,6 @@ fun ItemEditScreen(container: AppContainer, itemId: Long, onDone: () -> Unit, on
         if (!loaded && e != null) {
             name = e.item.name; categoryId = e.item.categoryId; family = e.item.family
             unit = QtyUnit.valueOf(e.item.displayUnit)
-            pkg = e.item.packageSizeMilli?.let { Qty.plain(Qty.toUnit(it, unit)) } ?: ""
             loaded = true
         }
     }
@@ -90,33 +89,27 @@ fun ItemEditScreen(container: AppContainer, itemId: Long, onDone: () -> Unit, on
             )
             SectionTitle(stringResource(R.string.category))
             ChipRow(cats, cats.firstOrNull { it.id == categoryId }, { it.name }) { categoryId = it.id }
-            SectionTitle(stringResource(R.string.measured_in))
-            ChipRow(UnitFamily.entries.toList(), family, { it.label }) { if (isNew) applyFamily(it) }
-            AmountField(stringResource(R.string.pack_size_optional), pkg, {
-                // The pack size is the natural starting quantity, so carry it over until the user types their own.
-                if (isNew && (opening.isBlank() || opening == pkg)) opening = it
-                pkg = it
-            }, family, unit) { unit = it }
-            Text(stringResource(R.string.pack_size_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
             if (isNew) {
                 SectionTitle(stringResource(R.string.current_stock_optional))
+                ChipRow(UnitFamily.entries.toList(), family, { it.label }) { applyFamily(it) }
                 AmountField(stringResource(R.string.quantity_on_hand), opening, { opening = it }, family, unit) { unit = it }
                 DateField(stringResource(R.string.expiry_optional), openingExpiry, { openingExpiry = it }, clearable = true)
+            } else {
+                SectionTitle(stringResource(R.string.display_unit))
+                UnitPicker(family, unit) { unit = it }
             }
 
             Button(
                 enabled = name.isNotBlank() && categoryId != null,
                 onClick = {
                     scope.launch {
-                        val pkgMilli = Qty.parse(pkg, unit)?.takeIf { it > 0 }
                         if (isNew) {
-                            val id = container.inventory.createItem(name, categoryId!!, family, unit, pkgMilli)
+                            val id = container.inventory.createItem(name, categoryId!!, family, unit, null)
                             Qty.parse(opening, unit)?.takeIf { it > 0 }?.let {
                                 container.inventory.addStock(id, it, Dates.today(), openingExpiry, null, StockSource.OPENING, TxType.OPENING_STOCK, "Opening stock")
                             }
                         } else existing?.let { e ->
-                            container.inventory.updateItem(e.item.copy(name = name.trim(), categoryId = categoryId!!, family = e.item.family, displayUnit = unit.name, packageSizeMilli = pkgMilli))
+                            container.inventory.updateItem(e.item.copy(name = name.trim(), categoryId = categoryId!!, family = e.item.family, displayUnit = unit.name))
                         }
                         onDone()
                     }

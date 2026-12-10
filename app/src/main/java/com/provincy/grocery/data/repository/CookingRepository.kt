@@ -33,6 +33,11 @@ class CookingRepository(private val db: AppDatabase) {
         val today = Dates.today()
         val sessionId = cooking.insertSession(CookingSession(recipeId = d.recipeId, title = d.title.ifBlank { "Custom dish" }, servings = d.servings))
         for (line in d.lines) {
+            if (line.skipped) {
+                // Kept in the record so history can show what was left out, but no stock is touched.
+                cooking.insertIngredient(CookingIngredient(sessionId = sessionId, itemId = line.itemId, name = line.name, family = line.family, requestedMilli = 0, usedMilli = 0))
+                continue
+            }
             if (line.requestedMilli <= 0) continue
             val itemId = line.itemId
             if (itemId == null) {

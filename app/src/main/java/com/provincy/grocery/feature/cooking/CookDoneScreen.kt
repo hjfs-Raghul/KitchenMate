@@ -59,7 +59,7 @@ fun CookDoneScreen(container: AppContainer, sessionId: Long, onBack: () -> Unit,
                 if (s.reversed) Text(stringResource(R.string.session_undone), style = MaterialTheme.typography.bodyMedium, color = colors.soon, modifier = Modifier.padding(top = 4.dp))
                 SectionTitle(stringResource(R.string.ingredients_used))
             }
-            items(ingredients, key = { it.id }) { ing ->
+            items(ingredients.filter { it.usedMilli > 0 }, key = { it.id }) { ing ->
                 val live = ing.itemId?.let { id -> stock.firstOrNull { it.item.id == id } }
                 Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                     Row {
@@ -84,6 +84,12 @@ fun CookDoneScreen(container: AppContainer, sessionId: Long, onBack: () -> Unit,
                     }
                 }
                 Hairline()
+            }
+            val skipped = ingredients.filter { it.usedMilli <= 0 }
+            if (skipped.isNotEmpty()) item {
+                SectionTitle(stringResource(R.string.skipped_section))
+                Text(skipped.joinToString { it.name }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.skipped_history_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
             if (!justSaved) item {
                 SectionTitle(stringResource(R.string.recipe_steps))

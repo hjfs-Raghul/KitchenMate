@@ -235,11 +235,14 @@ private fun NotificationPermissionPrompt(container: AppContainer, remindersEnabl
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
         scope.launch {
             container.settings.setNotificationPromptShown()
-            if (granted) com.provincy.grocery.core.notifications.ExpiryScheduler.schedule(context, hour)
+            if (granted) {
+                com.provincy.grocery.core.notifications.ExpiryScheduler.schedule(context, hour)
+                com.provincy.grocery.core.notifications.MealReminderScheduler.apply(context, container.settings.current())
+            }
         }
     }
     androidx.compose.runtime.LaunchedEffect(remindersEnabled, alreadyAsked) {
-        if (remindersEnabled && !alreadyAsked && android.os.Build.VERSION.SDK_INT >= 33 &&
+        if (!alreadyAsked && android.os.Build.VERSION.SDK_INT >= 33 &&
             !com.provincy.grocery.core.notifications.ExpiryScheduler.hasPermission(context)
         ) launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         else if (!alreadyAsked) container.settings.setNotificationPromptShown()
