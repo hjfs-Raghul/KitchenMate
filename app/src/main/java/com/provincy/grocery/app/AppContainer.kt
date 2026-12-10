@@ -68,6 +68,6 @@ class AppContainer(val context: Context) {
 
     suspend fun seed() {
         family.seedCategoriesIfEmpty()
-        recipes.seedIfEmpty()
+        recipes.removeUnusedBuiltIns()
     }
 }

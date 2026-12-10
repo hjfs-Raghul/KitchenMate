@@ -44,7 +44,8 @@ class CookingRepository(private val db: AppDatabase) {
                 cooking.insertIngredient(CookingIngredient(sessionId = sessionId, itemId = null, name = line.name, family = line.family, requestedMilli = line.requestedMilli, usedMilli = line.requestedMilli))
                 continue
             }
-            val batches = stock.activeBatches(itemId)
+            // Stock of same-product duplicates is pooled; every batch keeps its own item for the audit trail.
+            val batches = (listOf(itemId) + line.alsoItemIds).distinct().flatMap { stock.activeBatches(it) }
             val clean = StockEngine.allocate(batches, line.requestedMilli, today, allowExpired = false)
             val plan = if (clean.shortageMilli > 0 && clean.blockedExpiredMilli > 0) {
                 if (!line.confirmedExpired) throw ExpiredNotConfirmedException(line.name)
@@ -64,11 +65,11 @@ class CookingRepository(private val db: AppDatabase) {
                 stock.updateBatch(b.copy(remainingMilli = b.remainingMilli - p.milli))
                 stock.insertTx(
                     StockTransaction(
-                        itemId = itemId, batchId = b.id, type = TxType.COOKING, deltaMilli = -p.milli,
+                        itemId = b.itemId, batchId = b.id, type = TxType.COOKING, deltaMilli = -p.milli,
                         family = line.family, cookingSessionId = sessionId, reason = d.title.ifBlank { "Cooking" }
                     )
                 )
-                cooking.insertAllocation(CookingAllocation(ingredientId = ingId, batchId = b.id, itemId = itemId, milli = p.milli))
+                cooking.insertAllocation(CookingAllocation(ingredientId = ingId, batchId = b.id, itemId = b.itemId, milli = p.milli))
             }
         }
         sessionId

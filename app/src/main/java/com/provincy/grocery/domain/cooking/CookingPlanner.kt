@@ -13,7 +13,9 @@ data class DraftLine(
     val requestedMilli: Long,
     val confirmedExpired: Boolean = false,
     /** Not used this time (missing or out of stock). Recorded as skipped; nothing is deducted. */
-    val skipped: Boolean = false
+    val skipped: Boolean = false,
+    /** Other pantry items that are the same product (for example "Chicken" and "Chickens"); their stock is used too. */
+    val alsoItemIds: List<Long> = emptyList()
 )
 
 data class CookingDraft(

@@ -124,22 +124,70 @@ object CommonItems {
 
 /** Matches free text (recipe ingredient or receipt line) to the household's pantry items. */
 object ItemMatcher {
+    /** Words that turn one product into another ("coconut" is not "coconut oil"), so they must match on both sides. */
+    private val PRODUCT_WORDS = setOf(
+        "oil", "powder", "flour", "paste", "sauce", "milk", "juice", "cream", "butter", "ghee", "seed", "masala", "vinegar",
+        "syrup", "curd", "yogurt", "yoghurt", "cheese", "stock", "essence", "extract", "leaf", "chutney", "pickle", "bread", "biscuit"
+    )
+
+    /** Strong enough to use without asking. Weaker (partial) matches are shown to the user to confirm. */
+    const val CONFIDENT = 80
+
     private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
 
-    /**
-     * Order: exact name, user alias, same dictionary entry, then word containment.
-     * Returns null when nothing matches confidently.
-     */
-    fun match(text: String, items: List<com.provincy.grocery.data.local.GroceryItem>, userAliases: Map<String, Long> = emptyMap()): Long? {
-        val t = norm(text)
-        if (t.isEmpty()) return null
-        items.firstOrNull { norm(it.name) == t }?.let { return it.id }
-        userAliases[t]?.let { id -> if (items.any { it.id == id }) return id }
-        val common = CommonItems.find(text)
-        if (common != null) {
-            items.firstOrNull { norm(it.name) == norm(common.name) }?.let { return it.id }
-            items.firstOrNull { item -> CommonItems.find(item.name)?.name == common.name }?.let { return it.id }
-        }
-        return items.firstOrNull { val n = norm(it.name); n.length >= 3 && (" $t ".contains(" $n ") || " $n ".contains(" $t ")) }?.id
+    private fun singular(w: String): String = when {
+        w == "leaves" -> "leaf"
+        w.length > 4 && w.endsWith("ies") -> w.dropLast(3) + "y"
+        w.length > 4 && w.endsWith("oes") -> w.dropLast(2)
+        w.length > 4 && (w.endsWith("ches") || w.endsWith("shes") || w.endsWith("sses") || w.endsWith("xes")) -> w.dropLast(2)
+        w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") -> w.dropLast(1)
+        else -> w
     }
+
+    private fun tokens(text: String): Set<String> = norm(text).split(' ').filter { it.isNotEmpty() }.map(::singular).toSet()
+
+    /** Same product, ignoring capitals, word order and plurals: "Chickens" == "chicken". */
+    fun sameProduct(a: String, b: String): Boolean = tokens(a).let { it.isNotEmpty() && it == tokens(b) }
+
+    data class Candidate(val itemId: Long, val score: Int)
+
+    /**
+     * All plausible pantry items, best first. Scores: 100 exact name, 95 learned alias, 90 same words (plurals and order ignored),
+     * 80 same dictionary entry, below 80 partial (all words of the shorter name appear in the longer one, and any extra
+     * words are not product words such as oil or powder).
+     */
+    fun candidates(text: String, items: List<com.provincy.grocery.data.local.GroceryItem>, userAliases: Map<String, Long> = emptyMap()): List<Candidate> {
+        val t = norm(text)
+        if (t.isEmpty()) return emptyList()
+        val wanted = tokens(text)
+        val scores = mutableMapOf<Long, Int>()
+        fun bump(id: Long, score: Int) { if (score > (scores[id] ?: 0)) scores[id] = score }
+        userAliases[t]?.let { id -> if (items.any { it.id == id }) bump(id, 95) }
+        // Dictionary matches count only when the whole text is a known name or alias ("Tur dal" = "Toor dal"), not a loose word hit.
+        fun exact(x: String): CommonItem? = CommonItems.find(x)?.takeIf { c -> (listOf(c.name) + c.aliases).any { norm(it) == norm(x) } }
+        val common = exact(text)
+        for (item in items) {
+            val n = norm(item.name)
+            val have = tokens(item.name)
+            if (n.isEmpty()) continue
+            when {
+                n == t -> bump(item.id, 100)
+                have == wanted -> bump(item.id, 90)
+                common != null && exact(item.name)?.name == common.name -> bump(item.id, 80)
+                else -> {
+                    val small = if (have.size <= wanted.size) have else wanted
+                    val big = if (have.size <= wanted.size) wanted else have
+                    if (small.isNotEmpty() && big.containsAll(small)) {
+                        val extra = big - small
+                        if (extra.none { it in PRODUCT_WORDS }) bump(item.id, 60 - extra.size)
+                    }
+                }
+            }
+        }
+        return scores.entries.sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenBy { it.key }).map { Candidate(it.key, it.value) }
+    }
+
+    /** The single best candidate, or null when nothing matches. */
+    fun match(text: String, items: List<com.provincy.grocery.data.local.GroceryItem>, userAliases: Map<String, Long> = emptyMap()): Long? =
+        candidates(text, items, userAliases).firstOrNull()?.itemId
 }

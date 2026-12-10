@@ -15,6 +15,8 @@ import com.provincy.grocery.core.common.UnitFamily
 import com.provincy.grocery.core.ui.asState
 import com.provincy.grocery.data.local.GroceryItem
 import com.provincy.grocery.data.local.Recipe
+import com.provincy.grocery.data.local.RecipeIngredient
+import com.provincy.grocery.data.local.ShoppingListItem
 import com.provincy.grocery.data.local.StockBatch
 import com.provincy.grocery.domain.cooking.CookingDraft
 import com.provincy.grocery.domain.cooking.CookingPlanner
@@ -27,17 +29,28 @@ import kotlinx.coroutines.launch
 
 /** One editable ingredient row. For a recipe the amount starts at the recipe quantity for the chosen servings. */
 class UiLine(
-    val key: Long, val itemId: Long?, val name: String, val family: UnitFamily, unit: QtyUnit,
+    val key: Long, itemId: Long?, name: String, val family: UnitFamily, unit: QtyUnit,
     /** Recipe quantity for the recipe's base servings (milli). Shown only as a hint. */
-    val recipeBaseMilli: Long?
+    val recipeBaseMilli: Long?,
+    /** What the recipe calls it, used to remember the user's choice of pantry item. */
+    val sourceName: String = name,
+    /** Typed in by hand as an item outside the pantry: nothing is deducted and no stock is needed. */
+    val untracked: Boolean = false
 ) {
+    var itemId by mutableStateOf(itemId)
+    var name by mutableStateOf(name)
     var amount by mutableStateOf("")
     /** True once the user typed an amount, so a servings change no longer overwrites it. */
     var touched = false
     var skipped by mutableStateOf(false)
     var unit by mutableStateOf(unit)
-    fun typeAmount(v: String) { amount = v; touched = true }
     var confirmedExpired by mutableStateOf(false)
+    /** Same-product duplicates in the pantry whose stock is pooled with the main item. */
+    var alsoItemIds by mutableStateOf<List<Long>>(emptyList())
+    /** Pantry items the user may pick from when the match is not certain. */
+    var choices by mutableStateOf<List<GroceryItem>>(emptyList())
+    var onShoppingList by mutableStateOf(false)
+    fun typeAmount(v: String) { amount = v; touched = true }
     fun requested(): Long? = Qty.parse(amount, unit)
 }
 
@@ -47,15 +60,18 @@ class CookSessionViewModel(private val c: AppContainer, private val recipeId: Lo
     var servings by mutableIntStateOf(2); private set
     var reviewing by mutableStateOf(false)
     var ready by mutableStateOf(false); private set
+    var saveAsRecipe by mutableStateOf(recipeId == 0L)
     val lines = mutableStateListOf<UiLine>()
     private var nextKey = 1L
+    private var allItems: List<GroceryItem> = emptyList()
 
     val stock = c.inventory.observeStock().asState(viewModelScope, emptyList())
+    /** Active batches by item. The screen must collect this so every availability read below stays live. */
     val batches = c.inventory.observeActiveBatches().map { l -> l.groupBy { it.itemId } }.asState(viewModelScope, emptyMap())
 
     init {
         viewModelScope.launch {
-            val items = c.inventory.items()
+            allItems = c.inventory.items()
             val aliases = c.inventory.aliasMap()
             if (recipeId != 0L) {
                 val r = c.recipes.recipeOnce(recipeId)
@@ -63,23 +79,47 @@ class CookSessionViewModel(private val c: AppContainer, private val recipeId: Lo
                 if (r != null) {
                     title = r.name; servings = r.servings
                     c.recipes.ingredientsOnce(recipeId).forEach { ing ->
-                        val id = ItemMatcher.match(ing.name, items, aliases)
-                        val item = id?.let { i -> items.firstOrNull { it.id == i } }?.takeIf { it.family == ing.family }
-                        val unit = item?.let { QtyUnit.valueOf(it.displayUnit) } ?: defaultUnit(ing.family)
-                        lines += UiLine(nextKey++, item?.id, item?.name ?: ing.name, ing.family, unit, ing.amountMilli)
+                        val line = UiLine(nextKey++, null, ing.name, ing.family, defaultUnit(ing.family), ing.amountMilli)
+                        val cands = ItemMatcher.candidates(ing.name, allItems, aliases)
+                            .mapNotNull { cd -> allItems.firstOrNull { it.id == cd.itemId && it.family == ing.family }?.let { cd to it } }
+                        if (cands.isNotEmpty()) {
+                            val (best, item) = cands.first()
+                            bind(line, item)
+                            // Others are fine to ignore only when they are the same product (pooled); otherwise let the user choose.
+                            val others = cands.drop(1).map { it.second }
+                            val different = others.filter { !ItemMatcher.sameProduct(it.name, item.name) }
+                            if (best.score < ItemMatcher.CONFIDENT || different.isNotEmpty()) line.choices = (listOf(item) + different).distinctBy { it.id }
+                        }
+                        lines += line
                     }
-                    // Pre-fill from the recipe, and leave out what cannot be used: not in the pantry, or none left.
+                    // Pre-fill from the recipe; leave out what cannot be used (not in pantry, or only expired stock).
                     val byItem = c.inventory.observeActiveBatches().first().groupBy { it.itemId }
                     val today = Dates.today()
                     lines.forEach { l ->
                         hint(l)?.let { l.amount = Qty.plain(Qty.toUnit(it, l.unit)) }
-                        val available = l.itemId?.let { id -> byItem[id].orEmpty().filter { b -> b.expiryDate == null || b.expiryDate >= today }.sumOf { b -> b.remainingMilli } }
-                        l.skipped = available == null || available <= 0L
+                        l.skipped = fresh(l, byItem, today) <= 0L
                     }
                 }
             }
             ready = true
         }
+    }
+
+    /** Links the line to a pantry item and pools same-product duplicates of it. */
+    private fun bind(line: UiLine, item: GroceryItem) {
+        line.itemId = item.id
+        line.name = item.name
+        line.unit = QtyUnit.valueOf(item.displayUnit)
+        line.alsoItemIds = allItems.filter { it.id != item.id && it.family == item.family && ItemMatcher.sameProduct(it.name, item.name) }.map { it.id }
+        line.confirmedExpired = false
+        if (!line.touched) hint(line)?.let { line.amount = Qty.plain(Qty.toUnit(it, line.unit)) }
+    }
+
+    /** The user chose a different pantry item for this ingredient; remember the choice for next time. */
+    fun choose(line: UiLine, item: GroceryItem) {
+        bind(line, item)
+        line.skipped = fresh(line) <= 0L
+        viewModelScope.launch { c.inventory.learnAlias(line.sourceName, item.id) }
     }
 
     /** Changes servings and refreshes every recipe-filled amount the user has not edited by hand. */
@@ -91,39 +131,101 @@ class CookSessionViewModel(private val c: AppContainer, private val recipeId: Lo
     fun hint(line: UiLine): Long? = line.recipeBaseMilli?.let { Qty.scale(it, recipe?.servings ?: 1, servings) }
 
     fun addPantryItem(item: GroceryItem) {
-        lines += UiLine(nextKey++, item.id, item.name, item.family, QtyUnit.valueOf(item.displayUnit), null)
+        val l = UiLine(nextKey++, item.id, item.name, item.family, QtyUnit.valueOf(item.displayUnit), null)
+        bind(l, item)
+        lines += l
     }
 
     fun addUntracked(name: String, family: UnitFamily) {
-        lines += UiLine(nextKey++, null, name.trim(), family, defaultUnit(family), null)
+        lines += UiLine(nextKey++, null, name.trim(), family, defaultUnit(family), null, untracked = true)
     }
 
     fun remove(line: UiLine) { lines.remove(line) }
 
     private fun defaultUnit(f: UnitFamily) = when (f) { UnitFamily.MASS -> QtyUnit.G; UnitFamily.VOLUME -> QtyUnit.ML; UnitFamily.COUNT -> QtyUnit.PIECE }
 
+    private fun poolOf(line: UiLine, byItem: Map<Long, List<StockBatch>> = batches.value): List<StockBatch> {
+        val id = line.itemId ?: return emptyList()
+        return (listOf(id) + line.alsoItemIds).distinct().flatMap { byItem[it].orEmpty() }
+    }
+
+    private fun fresh(line: UiLine, byItem: Map<Long, List<StockBatch>> = batches.value, today: Long = Dates.today()): Long =
+        poolOf(line, byItem).filter { it.expiryDate == null || it.expiryDate >= today }.sumOf { it.remainingMilli }
+
+    /** Stock in expired batches (still physically there, but not used unless the user agrees). */
+    fun expiredOf(line: UiLine): Long {
+        val today = Dates.today()
+        return poolOf(line).filter { it.expiryDate != null && it.expiryDate < today }.sumOf { it.remainingMilli }
+    }
+
+    /** Pooled stock the line may use right now: fresh stock, plus expired stock once the user agreed to use it. */
+    fun usableFor(line: UiLine): Long = fresh(line) + if (line.confirmedExpired) expiredOf(line) else 0L
+
+    /** Null for lines typed in by hand (not tracked). */
+    fun availableFor(line: UiLine): Long? = if (line.untracked) null else if (line.itemId == null) 0L else fresh(line)
+
+    /** Nothing at all to cook with: not in the pantry, or the pantry has none left (fresh or expired). */
+    fun unavailable(line: UiLine): Boolean = !line.untracked && (line.itemId == null || fresh(line) + expiredOf(line) <= 0L)
+
+    /** Included lines that actually take part in this session. */
+    fun active(line: UiLine): Boolean = !line.skipped && !unavailable(line)
+
+    /** Not enough usable stock for the requested amount. */
+    fun short(line: UiLine): Boolean = active(line) && !line.untracked && (line.requested() ?: 0L) > usableFor(line)
+
+    /** "Use available": sets the amount to whatever can be used. Unticking restores the recipe amount. */
+    fun useAvailable(line: UiLine, on: Boolean) {
+        if (on) { line.typeAmount(Qty.plain(Qty.toUnit(usableFor(line), line.unit))) }
+        else { line.touched = false; hint(line)?.let { line.amount = Qty.plain(Qty.toUnit(it, line.unit)) } }
+    }
+
+    fun isUsingAvailable(line: UiLine): Boolean = (line.requested() ?: -1L) == usableFor(line) && usableFor(line) > 0L
+
+    /** Including an expired-only line means agreeing to use expired stock. */
+    fun include(line: UiLine) {
+        line.skipped = false
+        if (fresh(line) <= 0L && expiredOf(line) > 0L) line.confirmedExpired = true
+    }
+
+    fun addToShoppingList(line: UiLine) {
+        if (line.onShoppingList) return
+        line.onShoppingList = true
+        val qty = hint(line) ?: line.requested() ?: 0L
+        viewModelScope.launch {
+            c.shopping.add(ShoppingListItem(itemId = line.itemId, name = line.name, family = line.family, qtyMilli = qty))
+        }
+    }
+
     fun canReview(): Boolean {
-        val active = lines.filter { !it.skipped }
-        return active.isNotEmpty() && active.all { (it.requested() ?: 0L) > 0 }
+        val act = lines.filter { active(it) }
+        return act.isNotEmpty() && act.all { (it.requested() ?: 0L) > 0 && !short(it) }
     }
 
     private fun draft(accept: Boolean) = CookingDraft(
         title = title.trim(), recipeId = recipe?.id, servings = servings,
-        lines = lines.map { DraftLine(it.key, it.itemId, it.name, it.family, if (it.skipped) 0L else it.requested() ?: 0L, it.confirmedExpired, it.skipped) },
+        lines = lines.map {
+            val on = active(it)
+            DraftLine(it.key, it.itemId, it.name, it.family, if (on) it.requested() ?: 0L else 0L, it.confirmedExpired, !on, it.alsoItemIds)
+        },
         acceptShortage = accept
     )
 
     fun previews(): List<LinePreview> {
         val today = Dates.today()
         val byItem = batches.value
-        return draft(false).lines.filter { !it.skipped }.map { CookingPlanner.preview(it, byItem[it.itemId].orEmpty(), today) }
+        return draft(false).lines.filter { !it.skipped }.map { d ->
+            val pooled = (listOfNotNull(d.itemId) + d.alsoItemIds).distinct().flatMap { byItem[it].orEmpty() }
+            CookingPlanner.preview(d, pooled, today)
+        }
     }
 
-    fun availableFor(line: UiLine): Long? {
-        val id = line.itemId ?: return null
-        val today = Dates.today()
-        return batches.value[id].orEmpty().filter { b: StockBatch -> b.expiryDate == null || b.expiryDate >= today }.sumOf { it.remainingMilli }
+    /** Saves the session; when ticked, also keeps the dish as a recipe so it can be cooked again. */
+    suspend fun save(acceptShortage: Boolean): Long {
+        val id = c.cooking.save(draft(acceptShortage))
+        if (saveAsRecipe && recipeId == 0L && title.isNotBlank()) {
+            val ings = lines.filter { active(it) && (it.requested() ?: 0L) > 0 }.map { RecipeIngredient(recipeId = 0, name = it.name, family = it.family, amountMilli = it.requested() ?: 0L) }
+            runCatching { c.recipes.saveFromCooking(title, servings, ings) }
+        }
+        return id
     }
-
-    suspend fun save(acceptShortage: Boolean): Long = c.cooking.save(draft(acceptShortage))
 }

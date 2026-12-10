@@ -43,6 +43,15 @@ interface CatalogDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAlias(a: ItemAlias)
+
+    // Used when two items are merged: every reference moves to the surviving item.
+    @Query("UPDATE stock_batch SET itemId = :to WHERE itemId = :from") suspend fun moveBatches(from: Long, to: Long)
+    @Query("UPDATE stock_transaction SET itemId = :to WHERE itemId = :from") suspend fun moveTransactions(from: Long, to: Long)
+    @Query("UPDATE cooking_ingredient SET itemId = :to WHERE itemId = :from") suspend fun moveCookingIngredients(from: Long, to: Long)
+    @Query("UPDATE cooking_allocation SET itemId = :to WHERE itemId = :from") suspend fun moveAllocations(from: Long, to: Long)
+    @Query("UPDATE shopping_item SET itemId = :to WHERE itemId = :from") suspend fun moveShoppingItems(from: Long, to: Long)
+    @Query("UPDATE shopping_list_item SET itemId = :to WHERE itemId = :from") suspend fun moveListItems(from: Long, to: Long)
+    @Query("UPDATE item_alias SET itemId = :to WHERE itemId = :from") suspend fun moveAliases(from: Long, to: Long)
 }
 
 @Dao
@@ -109,6 +118,9 @@ interface RecipeDao {
     @Query("DELETE FROM recipe_ingredient WHERE recipeId = :id") suspend fun deleteIngredientsOf(id: Long)
     @Query("DELETE FROM recipe WHERE id = :id AND isBuiltIn = 0") suspend fun deleteUserRecipe(id: Long)
     @Query("UPDATE recipe SET isFavourite = :fav WHERE id = :id") suspend fun setFavourite(id: Long, fav: Boolean)
+    @Query("SELECT COUNT(*) FROM recipe WHERE LOWER(name) = LOWER(:name)") suspend fun countByName(name: String): Int
+    @Query("DELETE FROM recipe WHERE isBuiltIn = 1 AND isFavourite = 0 AND id NOT IN (SELECT recipeId FROM cooking_session WHERE recipeId IS NOT NULL)")
+    suspend fun deleteUnusedBuiltIns()
 }
 
 @Dao

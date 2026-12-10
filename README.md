@@ -21,7 +21,7 @@ Room 2.6.1, CameraX 1.4.0, ML Kit text recognition 16.0.1 (bundled model), minSd
 com.provincy.grocery
 ├── app            Application, Activity, manual dependency container
 ├── core           common (quantity/date helpers), database, navigation, notifications, ocr, security, ui (theme, components)
-├── data           local (Room entities + DAOs, seed recipes), repository, backup
+├── data           local (Room entities + DAOs), repository, backup
 ├── domain         inventory (stock engine, item dictionary), cooking, shopping (receipt parser), recommendations
 └── feature        onboarding, dashboard, inventory, cooking, recipes, shopping, history, family, settings
 ```
