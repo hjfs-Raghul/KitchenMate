@@ -14,8 +14,9 @@ android {
         applicationId = "com.provincy.kitchenmate"
         minSdk = 26
         targetSdk = 35
-        // CI runs always increase the version so each new APK installs as an update over the previous one.
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        // Minutes since 1970: every build is numbered higher than the one before, on any machine or repository,
+        // so Android always accepts the new APK as an update (it refuses a lower versionCode as a downgrade).
+        versionCode = (System.currentTimeMillis() / 60000L).toInt()
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

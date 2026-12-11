@@ -92,7 +92,6 @@ fun HomeScreen(
     val limited = s.stock.filter { it.status == StockStatus.LIMITED }
     val expired = s.stock.filter { it.hasExpired }
     val soon = s.stock.filter { it.expiringSoon && !it.hasExpired }
-    val old = s.stock.filter { it.hasOld }
     val attention = (expired + soon + out + limited).distinctBy { it.item.id }
 
     KmScaffold(
@@ -160,19 +159,6 @@ fun HomeScreen(
                         }
                     }
                     if (attention.size > 5) TextButton(onClick = { onTab(Routes.PANTRY) }) { Text(stringResource(R.string.see_all)) }
-                }
-            }
-
-            if (old.isNotEmpty()) item(key = "old") {
-                HomeCard {
-                    CardTitle(stringResource(R.string.older_purchases))
-                    old.take(4).forEachIndexed { i, st ->
-                        if (i > 0) Hairline()
-                        Row(Modifier.fillMaxWidth().clickable { onOpenItem(st.item.id) }.padding(vertical = 10.dp)) {
-                            Text(st.item.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            Text(Qty.format(st.totalMilli, st.item.family), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
                 }
             }
 
