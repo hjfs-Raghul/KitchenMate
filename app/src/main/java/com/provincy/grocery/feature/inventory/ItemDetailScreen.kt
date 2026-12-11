@@ -224,7 +224,6 @@ private fun BatchRow(s: ItemStock, info: BatchInfo, onWriteOff: () -> Unit) {
                     ExpiryState.OK -> Tag(stringResource(R.string.expires_on, Dates.format(b.expiryDate)), MaterialTheme.colorScheme.onSurfaceVariant)
                     ExpiryState.NONE -> Unit
                 }
-                if (info.old) Tag(stringResource(R.string.tag_older_purchase), colors.old)
             }
         }
         TextButton(onClick = onWriteOff) { Text(stringResource(R.string.waste)) }

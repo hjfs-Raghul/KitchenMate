@@ -138,8 +138,6 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                 Stepper(stringResource(R.string.reminder_hour), s.notifyHour, 0, 23, ":00") { h -> scope.launch { container.settings.setNotifyHour(h); ExpiryScheduler.schedule(context, h) } }
                 Text(stringResource(R.string.reminder_once_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Stepper(stringResource(R.string.old_purchase_after), s.oldPurchaseMonths, 1, 36, " " + stringResource(R.string.months)) { scope.launch { container.settings.setOldMonths(it) } }
-            Hairline()
 
             SectionTitle(stringResource(R.string.meal_reminders))
             LabeledSwitchRow(stringResource(R.string.meal_reminders), stringResource(R.string.meal_reminders_desc), s.mealRemindersEnabled) { on ->

@@ -117,7 +117,6 @@ fun PantryRow(s: ItemStock, onClick: () -> Unit, onMark: (StockStatus) -> Unit =
             Row(Modifier.padding(top = 2.dp)) {
                 if (s.hasExpired) Tag(stringResource(R.string.tag_expired), colors.expired)
                 else if (s.expiringSoon) Tag(stringResource(R.string.tag_expiring_soon), colors.soon)
-                if (s.hasOld) Tag(stringResource(R.string.tag_older_purchase), colors.old)
             }
         }
         Column(horizontalAlignment = Alignment.End) {
