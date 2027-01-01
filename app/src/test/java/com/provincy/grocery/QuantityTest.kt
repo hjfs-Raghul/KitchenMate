@@ -69,4 +69,17 @@ class QuantityTest {
         assertNull(Money.parse("-1"))
         assertEquals("12.50", Money.plain(1250L))
     }
+
+    @Test fun pinchIsTwoAndAHalfGramsAndOnlyOfferedWhileCooking() {
+        assertEquals(2_500L, Qty.parse("1", QtyUnit.PINCH))
+        assertEquals(5_000L, Qty.parse("2", QtyUnit.PINCH))
+        assertEquals("1", Qty.plain(Qty.toUnit(2_500L, QtyUnit.PINCH)))
+        assertEquals(false, QtyUnit.PINCH in QtyUnit.of(UnitFamily.MASS))
+        assertEquals(true, QtyUnit.PINCH in QtyUnit.forCooking(UnitFamily.MASS))
+        assertEquals(false, QtyUnit.PINCH in QtyUnit.forCooking(UnitFamily.VOLUME))
+        assertEquals("2.5 g", Qty.format(2_500L, UnitFamily.MASS))
+        // existing units are unchanged by the new representation
+        assertEquals(1_500_000L, Qty.parse("1.5", QtyUnit.KG))
+        assertEquals(250_000L, Qty.parse("250", QtyUnit.G))
+    }
 }

@@ -59,6 +59,7 @@ import com.provincy.grocery.feature.history.CookingHistoryScreen
 import com.provincy.grocery.feature.history.ShoppingHistoryScreen
 import com.provincy.grocery.feature.history.StockHistoryScreen
 import com.provincy.grocery.feature.inventory.ItemDetailScreen
+import com.provincy.grocery.feature.inventory.BulkAddScreen
 import com.provincy.grocery.feature.inventory.ItemEditScreen
 import com.provincy.grocery.feature.inventory.PantryScreen
 import com.provincy.grocery.feature.onboarding.OnboardingScreen
@@ -154,6 +155,9 @@ private fun AppNavigation(container: AppContainer) {
                     onAddItem = { nav.navigate(Routes.itemEdit(0)) }, onProfile = { nav.navigate(Routes.PROFILE) }, onSearch = { nav.navigate(Routes.SEARCH) }
                 )
             }
+            composable(Routes.BULK_ADD) {
+                BulkAddScreen(container, onDone = { nav.popBackStack() }, onBack = { nav.popBackStack() })
+            }
             composable(Routes.SEARCH) {
                 SearchScreen(container, onBack = { nav.popBackStack() }, onOpenItem = { nav.navigate(Routes.item(it)) }, onOpenRecipe = { nav.navigate(Routes.recipe(it)) })
             }
@@ -161,7 +165,7 @@ private fun AppNavigation(container: AppContainer) {
                 ProfileScreen(container, onBack = { nav.popBackStack() }, onRoute = { nav.navigate(it) })
             }
             composable(Routes.PANTRY) {
-                PantryScreen(container, onOpenItem = { nav.navigate(Routes.item(it)) }, onAddItem = { nav.navigate(Routes.itemEdit(0)) })
+                PantryScreen(container, onOpenItem = { nav.navigate(Routes.item(it)) }, onAddItem = { nav.navigate(Routes.itemEdit(0)) }, onBulkAdd = { nav.navigate(Routes.BULK_ADD) })
             }
             composable(Routes.COOK) {
                 CookScreen(container, onOpenRecipe = { nav.navigate(Routes.recipe(it)) }, onNewRecipe = { nav.navigate(Routes.recipeEdit(0)) })

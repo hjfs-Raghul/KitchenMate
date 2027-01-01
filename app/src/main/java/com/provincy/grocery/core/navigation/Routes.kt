@@ -40,6 +40,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val PROFILE = "profile"
     const val SEARCH = "search"
+    const val BULK_ADD = "bulkAdd"
 
     val tabs = listOf(HOME, PANTRY, COOK, SHOPPING)
 }

@@ -76,7 +76,7 @@ fun CookEditScreen(container: AppContainer, sessionId: Long, onBack: () -> Unit)
             Text(stringResource(R.string.edit_cooking_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             ingredients.forEach { ing ->
                 val unit = units[ing.id] ?: QtyUnit.baseUnit(ing.family)
-                AmountField(ing.name, amounts[ing.id].orEmpty(), { amounts[ing.id] = it }, ing.family, unit) { u ->
+                AmountField(ing.name, amounts[ing.id].orEmpty(), { amounts[ing.id] = it }, ing.family, unit, cooking = true) { u ->
                     // Keep the same quantity when the unit changes.
                     val current = Qty.parse(amounts[ing.id].orEmpty(), unit)
                     units[ing.id] = u

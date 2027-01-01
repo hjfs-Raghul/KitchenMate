@@ -162,7 +162,7 @@ private fun LineEditor(vm: CookSessionViewModel, line: UiLine) {
             if (line.onShoppingList) Text(stringResource(R.string.on_shopping_list), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             else OutlinedButton(onClick = { vm.addToShoppingList(line) }, modifier = Modifier.padding(top = 4.dp)) { Text(stringResource(R.string.add_to_shopping_list)) }
         } else if (!line.skipped) {
-            AmountField(stringResource(R.string.amount_used), line.amount, { line.typeAmount(it) }, line.family, line.unit) { u ->
+            AmountField(stringResource(R.string.amount_used), line.amount, { line.typeAmount(it) }, line.family, line.unit, cooking = true) { u ->
                 Qty.parse(line.amount, line.unit)?.let { line.amount = Qty.plain(Qty.toUnit(it, u)) }
                 line.unit = u
             }
@@ -172,6 +172,7 @@ private fun LineEditor(vm: CookSessionViewModel, line: UiLine) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 if (hint != null) FilterChip(selected = line.mode == AmountMode.RECIPE, onClick = { vm.useRecipe(line) }, label = { Text(stringResource(R.string.use_recipe_chip)) })
+                if (line.family == com.provincy.grocery.core.common.UnitFamily.MASS) FilterChip(selected = false, onClick = { vm.usePinch(line) }, label = { Text(stringResource(R.string.a_pinch)) })
                 if (!line.untracked && usable > 0L) FilterChip(selected = line.mode == AmountMode.AVAILABLE, onClick = { vm.useAvailable(line) }, label = { Text(stringResource(R.string.use_available_chip)) })
             }
             QuickQuantityRow(line.family) { m -> line.typeAmount(Qty.plain(Qty.toUnit(m, line.unit))) }

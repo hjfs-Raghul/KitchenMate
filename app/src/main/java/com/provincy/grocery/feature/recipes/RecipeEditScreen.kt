@@ -142,7 +142,7 @@ private fun RecipeUnitPicker(unit: QtyUnit, onSelect: (QtyUnit) -> Unit) {
     androidx.compose.foundation.layout.Box {
         OutlinedButton(onClick = { open = true }) { Text(unit.label) }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            listOf(QtyUnit.G, QtyUnit.KG, QtyUnit.ML, QtyUnit.L, QtyUnit.PIECE).forEach { u ->
+            listOf(QtyUnit.G, QtyUnit.KG, QtyUnit.PINCH, QtyUnit.ML, QtyUnit.L, QtyUnit.PIECE).forEach { u ->
                 androidx.compose.material3.DropdownMenuItem(text = { Text(u.label) }, onClick = { onSelect(u); open = false })
             }
         }

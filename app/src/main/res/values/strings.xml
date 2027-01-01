@@ -381,4 +381,14 @@
     <string name="search_pantry_results">In your pantry</string>
     <string name="search_recipe_results">Recipes</string>
     <string name="search_nothing">Nothing found</string>
+    <string name="add_several">Add several</string>
+    <string name="add_several_items">Add several items</string>
+    <string name="bulk_hint">Fill in name, quantity and unit. Category and unit are suggested for common items. Set expiry dates later from each item.</string>
+    <string name="qty_short">Qty</string>
+    <string name="unit">Unit</string>
+    <string name="add_another_item">Add another item</string>
+    <string name="save_all">Save all (%1$d)</string>
+    <string name="bulk_saved_title">Items saved</string>
+    <string name="bulk_saved_body">%1$d new items added, %2$d added to items you already had.</string>
+    <string name="a_pinch">A pinch (2.5 g)</string>
 </resources>
