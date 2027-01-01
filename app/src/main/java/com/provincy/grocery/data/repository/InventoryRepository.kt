@@ -43,7 +43,8 @@ class InventoryRepository(private val db: AppDatabase, private val settings: Set
             val history = txByItem[it.id].orEmpty()
             StockEngine.summarize(
                 it, catById[it.categoryId], StockEngine.learnLevels(history), byItem[it.id].orEmpty(),
-                today, s.daysBeforeExpiry, s.oldPurchaseMonths, hasHistory = history.isNotEmpty()
+                today, s.daysBeforeExpiry, s.oldPurchaseMonths, hasHistory = history.isNotEmpty(),
+                manualMark = StockEngine.currentMark(history)
             )
         }
     }

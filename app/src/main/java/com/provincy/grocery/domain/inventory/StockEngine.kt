@@ -87,19 +87,30 @@ object StockEngine {
         val highs = mutableListOf<Long>()
         var balance = 0L
         var seen = false
+        // Samples added by the previous mark. A new mark straight after it (no quantity change in between)
+        // is a correction of the same opinion, so the earlier samples are withdrawn first.
+        var lastMarkLows = 0
+        var lastMarkHighs = 0
         for (t in transactions.sortedWith(compareBy({ it.id }))) {
             val before = balance
             val after = balance + t.deltaMilli
+            if (t.type != TxType.STATUS_MARK) { lastMarkLows = 0; lastMarkHighs = 0 }
             when {
-                t.type == TxType.STATUS_MARK -> if (before > 0) when (t.reason) {
-                    "LIMITED" -> lows += before
-                    "PLENTY" -> highs += before
-                    "SUFFICIENT" -> {
-                        val lo = avg(lows); val hi = avg(highs)
-                        if (lo != null && lo >= before) lows += before / 2
-                        if (hi != null && hi <= before) highs += before * 2
-                        if (lo == null && hi == null) lows += before / 2
+                t.type == TxType.STATUS_MARK -> if (before > 0) {
+                    repeat(lastMarkLows) { lows.removeLastOrNull() }
+                    repeat(lastMarkHighs) { highs.removeLastOrNull() }
+                    val l0 = lows.size; val h0 = highs.size
+                    when (t.reason) {
+                        "LIMITED" -> lows += before
+                        "PLENTY" -> highs += before
+                        "SUFFICIENT" -> {
+                            val lo = avg(lows); val hi = avg(highs)
+                            if (lo != null && lo >= before) lows += before / 2
+                            if (hi != null && hi <= before) highs += before * 2
+                            if (lo == null && hi == null) lows += before / 2
+                        }
                     }
+                    lastMarkLows = lows.size - l0; lastMarkHighs = highs.size - h0
                 }
                 (t.type == TxType.PURCHASE || t.type == TxType.MANUAL_ADDITION) && t.deltaMilli > 0 && seen -> {
                     if (before > 0) lows += before
@@ -112,6 +123,17 @@ object StockEngine {
         val lo = avg(lows)
         val hi = avg(highs)
         return if (lo != null && hi != null && lo >= hi) StockLevels(null, hi) else StockLevels(lo, hi)
+    }
+
+    /**
+     * The status the user chose by hand, while it still describes the stock: true when the most recent
+     * transaction is a status mark, so no quantity has changed since. Any later purchase, cooking or
+     * correction hands the decision back to the learned levels.
+     */
+    fun currentMark(transactions: List<StockTransaction>): StockStatus? {
+        val last = transactions.maxByOrNull { it.id } ?: return null
+        if (last.type != TxType.STATUS_MARK) return null
+        return StockStatus.entries.firstOrNull { it.name == last.reason && it != StockStatus.OUT }
     }
 
     fun expiryState(expiryDay: Long?, today: Long, soonDays: Int): ExpiryState = when {
@@ -170,7 +192,8 @@ object StockEngine {
         today: Long,
         soonDays: Int,
         oldMonths: Int,
-        hasHistory: Boolean = true
+        hasHistory: Boolean = true,
+        manualMark: StockStatus? = null
     ): ItemStock {
         val total = total(batches)
         val infos = batches.filter { it.remainingMilli > 0 }
@@ -182,7 +205,7 @@ object StockEngine {
             totalMilli = total,
             lowMilli = levels?.low,
             highMilli = levels?.high,
-            status = status(total, levels, hasHistory),
+            status = if (manualMark != null && total > 0) manualMark else status(total, levels, hasHistory),
             batches = infos,
             nearestExpiry = infos.mapNotNull { it.batch.expiryDate }.minOrNull(),
             hasExpired = infos.any { it.expiry == ExpiryState.EXPIRED },

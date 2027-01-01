@@ -129,18 +129,29 @@ fun ShoppingScreen(container: AppContainer, onReview: () -> Unit, onScan: () -> 
             }
             if (suggestions.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.suggested)) }
-                items(suggestions, key = { "s" + it.stock.item.id }) { s ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(s.stock.item.name, style = MaterialTheme.typography.bodyLarge)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                StatusLabel(s.stock.status)
-                                Text(stringResource(R.string.have_n, Qty.format(s.stock.totalMilli, s.stock.item.family)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                // Grouped by category, so you can add what you really need this time (not every vegetable, every week).
+                val groups = suggestions.groupBy { it.stock.category?.name ?: "" }.toSortedMap()
+                groups.forEach { (category, group) ->
+                    item(key = "c$category") {
+                        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(category.ifBlank { stringResource(R.string.other_category) }, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            if (group.size > 1) TextButton(onClick = { group.forEach { vm.addSuggestion(it) } }) { Text(stringResource(R.string.add_all_n, group.size)) }
                         }
-                        TextButton(onClick = { vm.addSuggestion(s) }) { Text(stringResource(R.string.add)) }
+                        Hairline()
                     }
-                    Hairline()
+                    items(group, key = { "s" + it.stock.item.id }) { s ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(s.stock.item.name, style = MaterialTheme.typography.bodyLarge)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    StatusLabel(s.stock.status)
+                                    Text(stringResource(R.string.have_n, Qty.format(s.stock.totalMilli, s.stock.item.family)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            TextButton(onClick = { vm.addSuggestion(s) }) { Text(stringResource(R.string.add)) }
+                        }
+                        Hairline()
+                    }
                 }
             }
             if (list.isEmpty() && suggestions.isEmpty() && stock.isEmpty()) item {

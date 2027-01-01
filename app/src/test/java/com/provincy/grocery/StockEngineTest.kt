@@ -180,4 +180,23 @@ class StockEngineTest {
         assertTrue(s2.hasExpired)
         assertFalse(s2.hasOld)
     }
+
+    @Test fun latestManualMarkWinsAndCorrectsAnEarlierMistake() {
+        // New item with 500 g, marked Sufficient by mistake, then corrected to Limited.
+        val history = listOf(
+            tx(1, TxType.OPENING_STOCK, 500_000),
+            tx(2, TxType.STATUS_MARK, 0, "SUFFICIENT"),
+            tx(3, TxType.STATUS_MARK, 0, "LIMITED")
+        )
+        assertEquals(StockStatus.LIMITED, StockEngine.currentMark(history))
+        val levels = StockEngine.learnLevels(history)
+        // The mistaken Sufficient sample is withdrawn: the only low sample is the Limited mark at 500 g.
+        assertEquals(500_000L, levels.low)
+        assertEquals(StockStatus.LIMITED, StockEngine.status(500_000, levels, true))
+        // Once the quantity changes, the mark no longer overrides the learned levels.
+        assertNull(StockEngine.currentMark(history + tx(4, TxType.COOKING, -100_000)))
+        // And a mark back to Sufficient is honoured straight away too.
+        val again = history + tx(4, TxType.STATUS_MARK, 0, "SUFFICIENT")
+        assertEquals(StockStatus.SUFFICIENT, StockEngine.currentMark(again))
+    }
 }

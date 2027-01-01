@@ -104,7 +104,9 @@ fun ShoppingHistoryScreen(container: AppContainer, onBack: () -> Unit) {
 
 @Composable
 fun StockHistoryScreen(container: AppContainer, onBack: () -> Unit) {
-    val tx by container.inventory.transactions.collectAsStateWithLifecycle(emptyList())
+    val allTx by container.inventory.transactions.collectAsStateWithLifecycle(emptyList())
+    // Marking a status changes no quantity, so it is not a stock movement.
+    val tx = remember(allTx) { allTx.filter { it.type != com.provincy.grocery.data.local.TxType.STATUS_MARK } }
     val stock by container.inventory.observeStock().collectAsStateWithLifecycle(emptyList())
     val names = remember(stock) { stock.associate { it.item.id to it.item.name } }
     KmScaffold(title = stringResource(R.string.stock_history), onBack = onBack) { pad ->

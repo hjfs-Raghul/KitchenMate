@@ -391,4 +391,6 @@
     <string name="bulk_saved_title">Items saved</string>
     <string name="bulk_saved_body">%1$d new items added, %2$d added to items you already had.</string>
     <string name="a_pinch">A pinch (2.5 g)</string>
+    <string name="add_all_n">Add all (%1$d)</string>
+    <string name="other_category">Other</string>
 </resources>

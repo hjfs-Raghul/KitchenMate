@@ -72,6 +72,11 @@ fun PantryScreen(container: AppContainer, onOpenItem: (Long) -> Unit, onAddItem:
     val cat by vm.category.collectAsStateWithLifecycle()
     val st by vm.status.collectAsStateWithLifecycle()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // A request from Home (for example "show Limited"): apply it once, clearing other filters so the list is not empty by accident.
+    val requested by container.pantryStatusRequest.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(requested) {
+        requested?.let { vm.status.value = it; vm.category.value = null; vm.query.value = ""; container.pantryStatusRequest.value = null }
+    }
 
     KmScaffold(
         title = stringResource(R.string.tab_pantry),
@@ -107,7 +112,7 @@ fun PantryScreen(container: AppContainer, onOpenItem: (Long) -> Unit, onAddItem:
                 if (total.isEmpty()) EmptyState(stringResource(R.string.pantry_empty_title), stringResource(R.string.pantry_empty_body))
                 else EmptyState(stringResource(R.string.no_matches))
             } else LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-                items(items, key = { it.item.id }) { s -> PantryRow(s, onClick = { onOpenItem(s.item.id) }, onMark = { st -> scope.launch { container.inventory.markStatus(s.item.id, st) } }); Hairline() }
+                items(items, key = { it.item.id }) { s -> PantryRow(s, onClick = { onOpenItem(s.item.id) }, onMark = { st -> if (st != s.status) scope.launch { container.inventory.markStatus(s.item.id, st) } }); Hairline() }
             }
         }
     }
