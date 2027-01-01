@@ -80,3 +80,10 @@ expiry vs. old purchases, shortage handling, recommendations, receipt parsing, b
 Debug APKs from CI are signed with the committed `app/debug.keystore` and get a version code from the workflow run number,
 so each new APK installs over the previous one and keeps your data. (If you installed an older build signed with a different
 key, uninstall it once; after that, updates work.)
+
+## Adding several items, and pinch
+- **Pantry > Add several** adds many items in one save: name, category, quantity and unit per line. Category and unit are suggested
+  from the offline dictionary. No expiry is asked; set it later from each item. A name that already exists gets the quantity
+  added to the existing item instead of a duplicate. The single-item "+" button is still there.
+- **Pinch** is a cooking measure for powders and masalas: 1 pinch = 2.5 g. It is offered while cooking and in recipe ingredients,
+  never for pantry stock, and stock is still deducted in grams.

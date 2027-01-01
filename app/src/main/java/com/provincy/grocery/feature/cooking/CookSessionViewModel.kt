@@ -182,6 +182,13 @@ class CookSessionViewModel(private val c: AppContainer, private val recipeId: Lo
         line.amount = Qty.plain(Qty.toUnit(usableFor(line), line.unit)); line.touched = true; line.mode = AmountMode.AVAILABLE
     }
 
+    /** "A pinch" chip: one pinch (2.5 g) of a powder or masala. Tap again to add another pinch. */
+    fun usePinch(line: UiLine) {
+        val pinches = if (line.unit == QtyUnit.PINCH) (line.amount.replace(',', '.').toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO) + java.math.BigDecimal.ONE else java.math.BigDecimal.ONE
+        line.unit = QtyUnit.PINCH
+        line.typeAmount(Qty.plain(pinches))
+    }
+
     /** "Use recipe" chip: back to the recipe quantity for the chosen servings. */
     fun useRecipe(line: UiLine) {
         hint(line)?.let { line.amount = Qty.plain(Qty.toUnit(it, line.unit)) }; line.touched = false; line.mode = AmountMode.RECIPE

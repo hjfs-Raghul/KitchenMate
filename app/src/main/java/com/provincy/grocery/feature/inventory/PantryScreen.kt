@@ -63,7 +63,7 @@ class PantryViewModel(c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun PantryScreen(container: AppContainer, onOpenItem: (Long) -> Unit, onAddItem: () -> Unit) {
+fun PantryScreen(container: AppContainer, onOpenItem: (Long) -> Unit, onAddItem: () -> Unit, onBulkAdd: () -> Unit) {
     val vm = rememberVm { PantryViewModel(container) }
     val items by vm.items.collectAsStateWithLifecycle()
     val total by vm.allCount.collectAsStateWithLifecycle()
@@ -75,7 +75,15 @@ fun PantryScreen(container: AppContainer, onOpenItem: (Long) -> Unit, onAddItem:
 
     KmScaffold(
         title = stringResource(R.string.tab_pantry),
-        floating = { FloatingActionButton(onClick = onAddItem) { Icon(Icons.Filled.Add, stringResource(R.string.add_item)) } }
+        floating = {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                androidx.compose.material3.ExtendedFloatingActionButton(
+                    onClick = onBulkAdd, containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    icon = { Icon(Icons.Filled.Add, null) }, text = { Text(stringResource(R.string.add_several)) }
+                )
+                FloatingActionButton(onClick = onAddItem) { Icon(Icons.Filled.Add, stringResource(R.string.add_item)) }
+            }
+        }
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             OutlinedTextField(

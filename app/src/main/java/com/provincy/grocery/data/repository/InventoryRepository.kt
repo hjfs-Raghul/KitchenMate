@@ -84,6 +84,29 @@ class InventoryRepository(private val db: AppDatabase, private val settings: Set
         stock.insertTx(StockTransaction(itemId = itemId, type = TxType.STATUS_MARK, deltaMilli = 0, family = item.family, reason = status.name))
     }
 
+    data class BulkEntry(val name: String, val categoryId: Long, val unit: QtyUnit, val qtyMilli: Long?)
+    data class BulkResult(val created: Int, val addedToExisting: Int)
+
+    /**
+     * Adds several items in one transaction (all or nothing). A name that already exists in the pantry (same product,
+     * same kind of measurement) gets the quantity added to that item instead of a duplicate. No expiry is set;
+     * that is done per item afterwards.
+     */
+    suspend fun addItemsBulk(entries: List<BulkEntry>): BulkResult = db.withTransaction {
+        var created = 0
+        var merged = 0
+        for (e in entries) {
+            val same = findSameProduct(e.name, e.unit.family).firstOrNull()
+            val id = same?.id ?: createItemInTx(e.name, e.categoryId, e.unit.family, e.unit, null)
+            if (same != null) merged++ else created++
+            e.qtyMilli?.takeIf { it > 0 }?.let {
+                addStock(id, it, Dates.today(), null, null, if (same != null) StockSource.MANUAL else StockSource.OPENING,
+                    if (same != null) TxType.MANUAL_ADDITION else TxType.OPENING_STOCK, if (same != null) "Added" else "Opening stock")
+            }
+        }
+        BulkResult(created, merged)
+    }
+
     /** Active items that are the same product as [name] (ignoring case, order and plurals) in the same unit family. */
     suspend fun findSameProduct(name: String, family: UnitFamily, excludeId: Long? = null): List<GroceryItem> =
         catalog.items().filter { it.id != excludeId && it.family == family && ItemMatcher.sameProduct(it.name, name) }

@@ -15,16 +15,21 @@ enum class UnitFamily(val label: String) {
  * 1 g = 1000, 1 kg = 1_000_000, 1 ml = 1000, 1 L = 1_000_000, 1 piece = 1000.
  * Integer arithmetic avoids floating-point drift in stock calculations.
  */
-enum class QtyUnit(val label: String, val family: UnitFamily, val toBase: Long) {
-    G("g", UnitFamily.MASS, 1),
-    KG("kg", UnitFamily.MASS, 1000),
-    ML("ml", UnitFamily.VOLUME, 1),
-    L("L", UnitFamily.VOLUME, 1000),
-    PIECE("pcs", UnitFamily.COUNT, 1),
-    PACK("pack", UnitFamily.COUNT, 1);
+enum class QtyUnit(val label: String, val family: UnitFamily, val milliPerUnit: Long) {
+    G("g", UnitFamily.MASS, 1_000),
+    KG("kg", UnitFamily.MASS, 1_000_000),
+    ML("ml", UnitFamily.VOLUME, 1_000),
+    L("L", UnitFamily.VOLUME, 1_000_000),
+    PIECE("pcs", UnitFamily.COUNT, 1_000),
+    PACK("pack", UnitFamily.COUNT, 1_000),
+    /** A cooking measure for powders and masalas: one pinch is 2.5 g. Offered only while cooking, never for stock. */
+    PINCH("pinch", UnitFamily.MASS, 2_500);
 
     companion object {
-        fun of(family: UnitFamily): List<QtyUnit> = entries.filter { it.family == family }
+        /** Units offered for stock, purchases and display (no pinch). */
+        fun of(family: UnitFamily): List<QtyUnit> = entries.filter { it.family == family && it != PINCH }
+        /** Units offered while cooking: the stock units plus pinch for weights. */
+        fun forCooking(family: UnitFamily): List<QtyUnit> = if (family == UnitFamily.MASS) of(family) + PINCH else of(family)
         fun baseUnit(family: UnitFamily): QtyUnit = when (family) {
             UnitFamily.MASS -> G
             UnitFamily.VOLUME -> ML
@@ -47,7 +52,7 @@ object Qty {
     const val SCALE = 1000L
 
     fun toMilli(amount: BigDecimal, unit: QtyUnit): Long =
-        amount.multiply(BigDecimal(unit.toBase * SCALE)).setScale(0, RoundingMode.HALF_UP).longValueExact()
+        amount.multiply(BigDecimal(unit.milliPerUnit)).setScale(0, RoundingMode.HALF_UP).longValueExact()
 
     fun toMilli(amount: Double, unit: QtyUnit): Long = toMilli(BigDecimal(amount.toString()), unit)
 
@@ -59,7 +64,7 @@ object Qty {
     }
 
     fun toUnit(milli: Long, unit: QtyUnit): BigDecimal =
-        BigDecimal(milli).divide(BigDecimal(unit.toBase * SCALE), 3, RoundingMode.HALF_UP)
+        BigDecimal(milli).divide(BigDecimal(unit.milliPerUnit), 3, RoundingMode.HALF_UP)
 
     fun plain(value: BigDecimal): String =
         if (value.signum() == 0) "0" else value.stripTrailingZeros().toPlainString()

@@ -213,12 +213,12 @@ fun QuickQuantityRow(family: UnitFamily, onPick: (Long) -> Unit) {
 }
 
 @Composable
-fun UnitPicker(family: UnitFamily, selected: QtyUnit, onSelect: (QtyUnit) -> Unit) {
+fun UnitPicker(family: UnitFamily, selected: QtyUnit, cooking: Boolean = false, onSelect: (QtyUnit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { open = true }) { Text(selected.label) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            QtyUnit.of(family).forEach { u -> DropdownMenuItem(text = { Text(u.label) }, onClick = { onSelect(u); open = false }) }
+            (if (cooking) QtyUnit.forCooking(family) else QtyUnit.of(family)).forEach { u -> DropdownMenuItem(text = { Text(u.label) }, onClick = { onSelect(u); open = false }) }
         }
     }
 }
@@ -227,14 +227,14 @@ fun UnitPicker(family: UnitFamily, selected: QtyUnit, onSelect: (QtyUnit) -> Uni
 @Composable
 fun AmountField(
     label: String, value: String, onValue: (String) -> Unit, family: UnitFamily,
-    unit: QtyUnit, modifier: Modifier = Modifier, onUnit: (QtyUnit) -> Unit
+    unit: QtyUnit, modifier: Modifier = Modifier, cooking: Boolean = false, onUnit: (QtyUnit) -> Unit
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = value, onValueChange = onValue, label = { Text(label) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f)
         )
-        UnitPicker(family, unit, onUnit)
+        UnitPicker(family, unit, cooking, onUnit)
     }
 }
 
