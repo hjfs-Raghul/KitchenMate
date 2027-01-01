@@ -104,7 +104,7 @@ fun ItemDetailScreen(container: AppContainer, itemId: Long, onBack: () -> Unit, 
     ) { pad ->
         if (s == null) return@KmScaffold
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            item { Summary(s) { st -> scope.launch { vm.markStatus(st) } } }
+            item { Summary(s) { st -> if (st != s.status) scope.launch { vm.markStatus(st) } } }
             item {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { dlg = Dlg.Add }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.add_stock)) }
@@ -129,8 +129,10 @@ fun ItemDetailScreen(container: AppContainer, itemId: Long, onBack: () -> Unit, 
                 Text(stringResource(R.string.status_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
             item { SectionTitle(stringResource(R.string.stock_history)) }
-            if (history.isEmpty()) item { Text(stringResource(R.string.no_history), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(history.take(50), key = { "t" + it.id }) { t ->
+            // Status labels change no quantity, so they are not stock movements and are not listed here.
+            val movements = history.filter { it.type != TxType.STATUS_MARK }
+            if (movements.isEmpty()) item { Text(stringResource(R.string.no_history), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(movements.take(50), key = { "t" + it.id }) { t ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
                         Text(t.type.label, style = MaterialTheme.typography.bodyMedium)

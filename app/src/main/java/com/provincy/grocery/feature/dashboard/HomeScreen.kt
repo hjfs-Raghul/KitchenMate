@@ -126,7 +126,11 @@ fun HomeScreen(
             } else item(key = "tiles") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatTile(s.stock.size.toString(), stringResource(R.string.items_label), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f)) { onTab(Routes.PANTRY) }
-                    StatTile((limited.size + out.size).toString(), stringResource(R.string.low_label), colors.low, Modifier.weight(1f)) { onTab(Routes.PANTRY) }
+                    StatTile((limited.size + out.size).toString(), stringResource(R.string.low_label), colors.low, Modifier.weight(1f)) {
+                        // Open the Pantry already filtered to Limited (or Out when nothing is merely limited).
+                        container.pantryStatusRequest.value = if (limited.isNotEmpty() || out.isEmpty()) StockStatus.LIMITED else StockStatus.OUT
+                        onTab(Routes.PANTRY)
+                    }
                     StatTile((expired.size + soon.size).toString(), stringResource(R.string.expiry_label), colors.soon, Modifier.weight(1f)) { onTab(Routes.PANTRY) }
                     StatTile(s.today.size.toString(), stringResource(R.string.cooked_label), colors.high, Modifier.weight(1f)) { onRoute(Routes.HISTORY_COOKING) }
                 }

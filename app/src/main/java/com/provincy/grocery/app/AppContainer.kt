@@ -31,6 +31,8 @@ class AppScope {
 /** Manual dependency injection: one place that wires the database, repositories and services. */
 class AppContainer(val context: Context) {
     val appScope = AppScope()
+    /** Set by Home to open the Pantry already filtered (for example to Limited). The Pantry takes it once and clears it. */
+    val pantryStatusRequest = kotlinx.coroutines.flow.MutableStateFlow<com.provincy.grocery.domain.inventory.StockStatus?>(null)
     val database: AppDatabase = AppDatabase.create(context)
     val settings = SettingsRepository(context)
     val inventory = InventoryRepository(database, settings)
