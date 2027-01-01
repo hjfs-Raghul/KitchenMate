@@ -107,6 +107,12 @@ class InventoryRepository(private val db: AppDatabase, private val settings: Set
         BulkResult(created, merged)
     }
 
+    /** Sets, changes or clears the expiry date of one batch. Quantities and history are untouched. */
+    suspend fun setBatchExpiry(batchId: Long, expiry: Long?) {
+        val b = stock.batch(batchId) ?: return
+        stock.updateBatch(b.copy(expiryDate = expiry))
+    }
+
     /** Active items that are the same product as [name] (ignoring case, order and plurals) in the same unit family. */
     suspend fun findSameProduct(name: String, family: UnitFamily, excludeId: Long? = null): List<GroceryItem> =
         catalog.items().filter { it.id != excludeId && it.family == family && ItemMatcher.sameProduct(it.name, name) }

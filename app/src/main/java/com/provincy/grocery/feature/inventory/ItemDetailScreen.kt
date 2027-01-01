@@ -67,6 +67,8 @@ class ItemDetailViewModel(private val c: AppContainer, private val itemId: Long)
     val item = c.inventory.observeItem(itemId).asState(viewModelScope, null)
     val history = c.inventory.transactionsFor(itemId).asState(viewModelScope, emptyList())
 
+    fun setExpiry(batchId: Long, expiry: Long?) { viewModelScope.launch { c.inventory.setBatchExpiry(batchId, expiry) } }
+
     suspend fun addStock(qty: Long, purchase: Long, expiry: Long?, price: Long?) {
         c.inventory.addStock(itemId, qty, purchase, expiry, price, StockSource.MANUAL, TxType.MANUAL_ADDITION)
     }
@@ -111,7 +113,7 @@ fun ItemDetailScreen(container: AppContainer, itemId: Long, onBack: () -> Unit, 
             }
             item { SectionTitle(stringResource(R.string.batches)) }
             if (s.batches.isEmpty()) item { Text(stringResource(R.string.no_batches), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(s.batches, key = { "b" + it.batch.id }) { b -> BatchRow(s, b, onWriteOff = { dlg = Dlg.WriteOff(b.batch) }); Hairline() }
+            items(s.batches, key = { "b" + it.batch.id }) { b -> BatchRow(s, b, onWriteOff = { dlg = Dlg.WriteOff(b.batch) }, onExpiry = { vm.setExpiry(b.batch.id, it) }); Hairline() }
             item {
                 SectionTitle(stringResource(R.string.stock_levels))
                 Text(
@@ -207,7 +209,7 @@ private fun Summary(s: ItemStock, onMark: (StockStatus) -> Unit) {
 }
 
 @Composable
-private fun BatchRow(s: ItemStock, info: BatchInfo, onWriteOff: () -> Unit) {
+private fun BatchRow(s: ItemStock, info: BatchInfo, onWriteOff: () -> Unit, onExpiry: (Long?) -> Unit) {
     val b = info.batch
     val colors = LocalStatusColors.current
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -221,10 +223,11 @@ private fun BatchRow(s: ItemStock, info: BatchInfo, onWriteOff: () -> Unit) {
                 when (info.expiry) {
                     ExpiryState.EXPIRED -> Tag(stringResource(R.string.expired_on, Dates.format(b.expiryDate)), colors.expired)
                     ExpiryState.SOON -> Tag(stringResource(R.string.expires_on, Dates.format(b.expiryDate)), colors.soon)
-                    ExpiryState.OK -> Tag(stringResource(R.string.expires_on, Dates.format(b.expiryDate)), MaterialTheme.colorScheme.onSurfaceVariant)
-                    ExpiryState.NONE -> Unit
+                    // Not shown for OK or NONE: the date (or the Add button) just below says it.
+                    else -> Unit
                 }
             }
+            DateField(stringResource(R.string.expiry_label), b.expiryDate, onExpiry, clearable = true)
         }
         TextButton(onClick = onWriteOff) { Text(stringResource(R.string.waste)) }
     }
