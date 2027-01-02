@@ -41,6 +41,8 @@ import com.provincy.grocery.core.ui.DropdownField
 import com.provincy.grocery.core.ui.SectionTitle
 import com.provincy.grocery.feature.family.CuisineOptions
 import com.provincy.grocery.data.local.Recipe
+import com.provincy.grocery.domain.inventory.ItemMatcher
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.provincy.grocery.data.local.RecipeIngredient
 import kotlinx.coroutines.launch
 
@@ -48,6 +50,7 @@ private class IngRow(name: String = "", amount: String = "", unit: QtyUnit = Qty
     var name by mutableStateOf(name)
     var amount by mutableStateOf(amount)
     var unit by mutableStateOf(unit)
+    var suggesting by mutableStateOf(false)
 }
 
 /** Create (recipeId = 0) or edit a user recipe. */
@@ -66,6 +69,8 @@ fun RecipeEditScreen(container: AppContainer, recipeId: Long, onBack: () -> Unit
     var cook by remember { mutableStateOf("") }
     var steps by remember { mutableStateOf("") }
     val rows = remember { mutableStateListOf<IngRow>() }
+    val pantry by container.inventory.observeStock().collectAsStateWithLifecycle(emptyList())
+    val pantryItems = remember(pantry) { pantry.map { it.item } }
 
     LaunchedEffect(recipeId) {
         if (recipeId != 0L) {
@@ -103,12 +108,41 @@ fun RecipeEditScreen(container: AppContainer, recipeId: Long, onBack: () -> Unit
             SectionTitle(stringResource(R.string.ingredients))
             Text(stringResource(R.string.recipe_ingredients_hint, servings.ifBlank { "4" }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             rows.forEachIndexed { index, row ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(row.name, { row.name = it }, label = { Text(stringResource(R.string.ingredient)) }, singleLine = true, modifier = Modifier.weight(1.6f))
-                    OutlinedTextField(row.amount, { row.amount = it }, label = { Text(stringResource(R.string.amount)) }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
-                    RecipeUnitPicker(row.unit) { row.unit = it }
-                    IconButton(onClick = { rows.removeAt(index) }) { Icon(Icons.Filled.Close, stringResource(R.string.remove)) }
+                val typed = row.name.trim()
+                val matches = if (typed.isEmpty()) emptyList() else pantryItems.filter { it.name.contains(typed, true) && !it.name.equals(typed, true) }.take(6)
+                val known = typed.isNotEmpty() && ItemMatcher.candidates(typed, pantryItems).isNotEmpty()
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        androidx.compose.foundation.layout.Box(Modifier.weight(1.6f)) {
+                            OutlinedTextField(
+                                row.name, { row.name = it; row.suggesting = true }, label = { Text(stringResource(R.string.ingredient)) },
+                                singleLine = true, modifier = Modifier.fillMaxWidth()
+                            )
+                            // Pantry items matching what is typed. Tap one to use it; its unit is filled in.
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = row.suggesting && matches.isNotEmpty(), onDismissRequest = { row.suggesting = false },
+                                properties = androidx.compose.ui.window.PopupProperties(focusable = false)
+                            ) {
+                                matches.forEach { item ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(item.name) },
+                                        onClick = {
+                                            row.name = item.name
+                                            runCatching { QtyUnit.valueOf(item.displayUnit) }.getOrNull()?.let { row.unit = it }
+                                            row.suggesting = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedTextField(row.amount, { row.amount = it }, label = { Text(stringResource(R.string.amount)) }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        RecipeUnitPicker(row.unit) { row.unit = it }
+                        IconButton(onClick = { rows.removeAt(index) }) { Icon(Icons.Filled.Close, stringResource(R.string.remove)) }
+                    }
+                    if (typed.isNotEmpty() && !known) {
+                        Text(stringResource(R.string.new_pantry_item_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             OutlinedButton(onClick = { rows += IngRow() }) { Text(stringResource(R.string.add_ingredient)) }
@@ -127,6 +161,8 @@ fun RecipeEditScreen(container: AppContainer, recipeId: Long, onBack: () -> Unit
                         val ings = rows.filter { it.name.isNotBlank() }.mapNotNull { r ->
                             Qty.parse(r.amount, r.unit)?.takeIf { it > 0 }?.let { RecipeIngredient(recipeId = 0, name = r.name.trim(), family = r.unit.family, amountMilli = it, optional = r.optional) }
                         }
+                        // Ingredients not in the pantry become pantry items with zero stock, so recipes and stock line up.
+                        container.inventory.ensurePantryItems(ings.map { it.name to it.family })
                         onSaved(container.recipes.save(recipe, ings))
                     }
                 },

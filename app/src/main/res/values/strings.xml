@@ -393,4 +393,7 @@
     <string name="a_pinch">A pinch (2.5 g)</string>
     <string name="add_all_n">Add all (%1$d)</string>
     <string name="other_category">Other</string>
+    <string name="recipe_needs_note">Recipe asks for %1$s. Enter the amount in the unit your pantry uses.</string>
+    <string name="untracked_note">Not in your pantry: nothing will be deducted from stock.</string>
+    <string name="new_pantry_item_note">Not in your pantry yet. It will be added with zero stock when you save.</string>
 </resources>

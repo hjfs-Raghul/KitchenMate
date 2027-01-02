@@ -125,6 +125,26 @@ class InventoryRepository(
         BulkResult(created, merged)
     }
 
+    /**
+     * Makes sure each (name, kind of measurement) has a pantry item. A name that matches an existing item
+     * (in any measurement) is left alone; an unknown name becomes a new item with zero stock, in the category
+     * the dictionary suggests (else "Other"). No stock or history is created.
+     */
+    suspend fun ensurePantryItems(wanted: List<Pair<String, UnitFamily>>) = db.withTransaction {
+        val items = catalog.items().toMutableList()
+        val aliases = catalog.aliases().associate { it.alias to it.itemId }
+        val cats = categories.first()
+        for ((rawName, family) in wanted) {
+            val name = rawName.trim()
+            if (name.isEmpty() || ItemMatcher.candidates(name, items, aliases).isNotEmpty()) continue
+            val catName = com.provincy.grocery.domain.inventory.CommonItems.find(name)?.category
+            val cat = cats.firstOrNull { it.name == catName } ?: cats.firstOrNull { it.name.equals("Other", true) } ?: cats.firstOrNull() ?: continue
+            val unit = when (family) { UnitFamily.MASS -> QtyUnit.KG; UnitFamily.VOLUME -> QtyUnit.L; UnitFamily.COUNT -> QtyUnit.PIECE }
+            val id = createItemInTx(name, cat.id, family, unit, null)
+            catalog.item(id)?.let { items += it }
+        }
+    }
+
     /** Sets, changes or clears the expiry date of one batch. Quantities and history are untouched. */
     suspend fun setBatchExpiry(batchId: Long, expiry: Long?) {
         val b = stock.batch(batchId) ?: return
