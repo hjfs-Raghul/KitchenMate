@@ -87,3 +87,9 @@ key, uninstall it once; after that, updates work.)
   added to the existing item instead of a duplicate. The single-item "+" button is still there.
 - **Pinch** is a cooking measure for powders and masalas: 1 pinch = 2.5 g. It is offered while cooking and in recipe ingredients,
   never for pantry stock, and stock is still deducted in grams.
+
+## Speed: debug build and fast build
+The workflow publishes two APKs. `KitchenMate-debug-apk` is the development build (slower: no code shrinking, Compose debug
+overhead). `KitchenMate-fast-apk` is built with R8 minification and resource shrinking and starts screens much faster. It has a
+different app id (no `.debug`), so it installs as a separate app; use Settings > Backup on the old app and Restore on the new one
+to move your data. Pantry calculations are computed once, off the main thread, and shared by all screens.

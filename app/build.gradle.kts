@@ -39,7 +39,11 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            isMinifyEnabled = false
+            // The "fast" build: optimised and shrunk with R8. Signed with the same committed key so it installs
+            // like the debug build. It has its own app id (no .debug), so it is a separate app from the debug one.
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

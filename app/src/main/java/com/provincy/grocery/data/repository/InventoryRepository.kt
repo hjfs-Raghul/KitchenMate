@@ -17,10 +17,16 @@ import com.provincy.grocery.domain.inventory.StockEngine
 import com.provincy.grocery.domain.inventory.StockStatus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-class InventoryRepository(private val db: AppDatabase, private val settings: SettingsRepository) {
+class InventoryRepository(
+    private val db: AppDatabase,
+    private val settings: SettingsRepository,
+    private val scope: kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+) {
     private val catalog = db.catalogDao()
     private val stock = db.stockDao()
 
@@ -31,7 +37,18 @@ class InventoryRepository(private val db: AppDatabase, private val settings: Set
     fun observeActiveBatches() = stock.observeActiveBatches()
 
     /** Every active item with its derived totals, status and batch flags. */
-    fun observeStock(): Flow<List<ItemStock>> = combine(
+    /**
+     * Every screen reads this one shared, cached calculation instead of rebuilding it: it is computed once per
+     * database change, off the main thread, and the latest result is replayed at once when a screen opens.
+     */
+    private val sharedStock: kotlinx.coroutines.flow.SharedFlow<List<ItemStock>> by lazy {
+        computeStock().flowOn(kotlinx.coroutines.Dispatchers.Default)
+            .shareIn(scope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(60_000), replay = 1)
+    }
+
+    fun observeStock(): Flow<List<ItemStock>> = sharedStock
+
+    private fun computeStock(): Flow<List<ItemStock>> = combine(
         catalog.observeItems(), catalog.observeCategories(), stock.observeAllTransactions(),
         stock.observeActiveBatches(), settings.settings
     ) { items, cats, txs, batches, s ->
