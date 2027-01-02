@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 
 enum class RecipeTab(val label: String) { RECOMMENDED("For you"), ALL("All"), FAVOURITES("Favourites") }
 
@@ -29,7 +30,7 @@ fun suggestionsFlow(c: AppContainer): Flow<List<Suggestion>> {
                 cookedRecipeIds = sessions.filter { !it.reversed }.mapNotNull { it.recipeId }
             )
         )
-    }
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)  // ranking runs off the main thread
 }
 
 class RecipesViewModel(private val c: AppContainer) : ViewModel() {
