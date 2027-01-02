@@ -52,6 +52,8 @@ class UiLine(
     /** Pantry items the user may pick from when the match is not certain. */
     var choices by mutableStateOf<List<GroceryItem>>(emptyList())
     var onShoppingList by mutableStateOf(false)
+    /** The recipe's own quantity when it cannot be converted to the pantry item's unit (for example "4 pcs" against kg). */
+    var recipeNote by mutableStateOf<String?>(null)
     /** Which quick choice the amount currently equals. Typing or tapping a quantity clears it. */
     var mode by mutableStateOf(AmountMode.NONE)
     fun typeAmount(v: String) { amount = v; touched = true; mode = AmountMode.NONE }
@@ -83,9 +85,19 @@ class CookSessionViewModel(private val c: AppContainer, private val recipeId: Lo
                 if (r != null) {
                     title = r.name; servings = r.servings
                     c.recipes.ingredientsOnce(recipeId).forEach { ing ->
-                        val line = UiLine(nextKey++, null, ing.name, ing.family, defaultUnit(ing.family), ing.amountMilli)
-                        val cands = ItemMatcher.candidates(ing.name, allItems, aliases)
-                            .mapNotNull { cd -> allItems.firstOrNull { it.id == cd.itemId && it.family == ing.family }?.let { cd to it } }
+                        val all = ItemMatcher.candidates(ing.name, allItems, aliases)
+                            .mapNotNull { cd -> allItems.firstOrNull { it.id == cd.itemId }?.let { cd to it } }
+                        // Prefer pantry items measured the same way as the recipe. If the only match is measured differently
+                        // (recipe says 4 pcs of Green Chilly, the pantry holds it in kg), still use it: the amount is typed in
+                        // the pantry's unit, because a count cannot be converted to a weight.
+                        val sameWay = all.filter { it.second.family == ing.family }
+                        val cands = sameWay.ifEmpty { all.filter { it.second.family == all.firstOrNull()?.second?.family } }
+                        val crossFamily = sameWay.isEmpty() && cands.isNotEmpty()
+                        val fam = if (crossFamily) cands.first().second.family else ing.family
+                        val line = UiLine(
+                            nextKey++, null, ing.name, fam, defaultUnit(fam), if (crossFamily) null else ing.amountMilli
+                        )
+                        if (crossFamily) line.recipeNote = Qty.format(ing.amountMilli, ing.family)
                         if (cands.isNotEmpty()) {
                             val (best, item) = cands.first()
                             bind(line, item)

@@ -134,12 +134,15 @@ private fun LineEditor(vm: CookSessionViewModel, line: UiLine) {
                         )
                         hint?.let { Text(stringResource(R.string.recipe_amount, Qty.format(it, line.family)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
+                    line.skipped && line.recipeNote != null -> Text(stringResource(R.string.recipe_needs_note, line.recipeNote!!), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     line.skipped -> Text(stringResource(R.string.skipped_section), style = MaterialTheme.typography.bodySmall, color = colors.soon)
                     else -> {
                         val info = buildList {
                             hint?.let { add(stringResource(R.string.recipe_amount, Qty.format(it, line.family))) }
                             if (!line.untracked) add(stringResource(R.string.in_stock, Qty.format(usable, line.family)))
                         }.joinToString(" · ")
+                        line.recipeNote?.let { Text(stringResource(R.string.recipe_needs_note, it), style = MaterialTheme.typography.bodySmall, color = colors.soon) }
+                        if (line.untracked) Text(stringResource(R.string.untracked_note), style = MaterialTheme.typography.bodySmall, color = colors.soon)
                         if (info.isNotEmpty()) Text(info, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (expiredOnly) Text(stringResource(R.string.uses_expired_note), style = MaterialTheme.typography.bodySmall, color = colors.expired)
                     }
